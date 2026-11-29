@@ -196,6 +196,39 @@ class RoundTripTests(unittest.TestCase):
         r = helix_dlss.apply(self.game, "scaler", deep_reuse="default", network_resolution="default")
         self.assertTrue(r["ok"], r)
         self.assertFalse((self.game / "HelixSR" / "helixsr.ini").exists())
+        self.assertFalse((self.game / "HelixSR" / "k").exists())
+
+    def test_preset_k_gets_both_settings_in_its_own_file(self):
+        k = self.game / "HelixSR" / "k"
+        k.mkdir()
+        (k / "helixsr.dll").write_bytes(b"x")
+        k_ini = k / "helixsr.ini"
+        k_ini.write_text("; Preset K (HLX DLSS), picked in HelixSR Scaler's DLSS Upscaler list\n"
+                         "[Network]\nModel = K\nDeepReuse = Exact\nMissingExposure = nvidia\n"
+                         "[Upscaling]\nInt8 = auto\n")
+        r = helix_dlss.apply(self.game, "scaler", deep_reuse="1:4", network_resolution="fast")
+        self.assertTrue(r["ok"], r)
+        text = _read_raw(k_ini)
+        self.assertIn("[Network]\nModel = K\nDeepReuse = 1:4\nMissingExposure = nvidia\n", text)
+        self.assertIn("[Upscaling]\nNetworkResolution = fast\nInt8 = auto\n", text)   # no line to reuse: added
+        self.assertIn("NetworkResolution = fast", _read_raw(self.game / "HelixSR" / "helixsr.ini"))
+
+        r = helix_dlss.apply(self.game, "scaler", deep_reuse="default", network_resolution="default")
+        self.assertEqual((r["deep_reuse"], r["network_resolution"]), ("default", "full"))
+        text = _read_raw(k_ini)
+        self.assertIn(";DeepReuse = 1:4", text)
+        self.assertIn(";NetworkResolution = fast", text)
+
+    def test_preset_k_file_is_read_first(self):
+        k_ini = self.game / "HelixSR" / "k" / "helixsr.ini"
+        k_ini.parent.mkdir()
+        k_ini.write_text("[Network]\nModel = K\nDeepReuse = 1:4\n[Upscaling]\nNetworkResolution = fast\n")
+        r = helix_dlss.status(self.game, "scaler")
+        self.assertEqual((r["deep_reuse"], r["network_resolution"]), ("1:4", "fast"))
+        # the pair the game actually runs while K is picked comes from K's file alone
+        k_ini.write_text("[Network]\nModel = K\nDeepReuse = Exact\n")
+        r = helix_dlss.status(self.game, "scaler")
+        self.assertEqual((r["deep_reuse"], r["network_resolution"]), ("default", "full"))
 
     def test_exact_is_shown_as_the_default(self):
         ini = self.game / "HelixSR" / "helixsr.ini"

@@ -1,6 +1,9 @@
 """HLX DLSS's speed settings in helixsr.ini (HelixSR 3.4+), per game.
 
 HelixSR reads helixsr.ini next to its DLL: [Upscaling] DeepReuse (exact, 1:2, 1:4) and NetworkResolution (full, fast).
+With Preset K picked, HelixSR runs the network in k/helixsr.dll and reads k/helixsr.ini instead, where DeepReuse sits
+under [Network] and NetworkResolution under [Upscaling]; when that file is in the game the plugin writes both files,
+so a game that has K gets the setting whichever network the game picks.
 Under HelixSR Scaler, [HelixSR] DeepReuse in OptiScaler.ini is the supported place for the first (HelixSR 3.4.1 writes
 it to helixsr.ini at every game start, next to the settings it manages, and keeps the rest of the file), so a Scaler
 install gets both: OptiScaler.ini's value and the same one in helixsr.ini. NetworkResolution has no OptiScaler.ini key;
@@ -17,6 +20,8 @@ from . import helix_opti
 
 INI = "helixsr.ini"
 SECTION = "Upscaling"
+K_INI = "k/helixsr.ini"                       # Preset K's own copy, next to k/helixsr.dll
+K_SECTION = "Network"                         # where Preset K keeps DeepReuse ([Upscaling] holds NetworkResolution)
 SCALER_DIRS = ("HelixSR", "HelixSR-fsrfg")    # HelixSR 3.4's ngx layout, then 2.0's
 SCALER_DLLS = {"HelixSR": "helixsr.dll", "HelixSR-fsrfg": "amd_fidelityfx_dx12.dll"}
 OPTI_DIR = "HelixSR-OptiScaler"               # HelixSR as a mod inside OptiScaler
@@ -126,7 +131,9 @@ def status(exe_folder: str | Path, route: str, fsr_targets: list[str] | None = N
     if not r:
         return {"ok": False, "error": "HLX DLSS isn't in this game"}
     ini, opti = r["ini"], r["opti"]
+    k_ini = ini.parent / K_INI
     text = helix_opti._read(ini) if ini.is_file() else ""
+    k_text = helix_opti._read(k_ini) if k_ini.is_file() else ""
     opti_text = helix_opti._read(opti) if opti and opti.is_file() else ""
     deep = None
     if route == "scaler" and opti_text:
@@ -134,9 +141,18 @@ def status(exe_folder: str | Path, route: str, fsr_targets: list[str] | None = N
         v = (helix_opti.ini_get(opti_text, "HelixSR", "DeepReuse") or "").strip().lower()
         deep = v if v in VALUES["deep_reuse"] else None
     if deep is None:
-        v = (ini_get(text, "DeepReuse") or "").strip().lower()
-        deep = v if v in VALUES["deep_reuse"] else None
-    net = (ini_get(text, "NetworkResolution") or "").strip().lower()
+        # Preset K's file first: the game reads it when it picks the K network
+        for src, section in ((k_text, K_SECTION), (text, SECTION)):
+            v = (ini_get(src, "DeepReuse", section) or "").strip().lower()
+            deep = v if v in VALUES["deep_reuse"] else None
+            if deep is not None:
+                break
+    net = None
+    for src in (k_text, text):   # NetworkResolution is [Upscaling] in both files
+        v = (ini_get(src, "NetworkResolution") or "").strip().lower()
+        net = v if v in VALUES["network_resolution"] else None
+        if net is not None:
+            break
     return {"ok": True, "route": route, "ini": str(ini), "ini_exists": ini.is_file(),
             "opti_ini": str(opti) if opti and opti.is_file() else None,
             # exact and full are HelixSR's defaults: the panel shows them as Default / Full
@@ -157,20 +173,27 @@ def apply(exe_folder: str | Path, route: str, fsr_targets: list[str] | None = No
     except ValueError as exc:
         return {"ok": False, "error": str(exc)}
     ini = r["ini"]
-    text = helix_opti._read(ini) if ini.is_file() else HEADER
-    new = text
-    if deep is not None:
-        new = ini_unset(new, "DeepReuse") if deep == "default" else ini_set(new, "DeepReuse", deep)
-    if net is not None:
-        new = ini_unset(new, "NetworkResolution") if net == "default" else ini_set(new, "NetworkResolution", net)
+    k_ini = ini.parent / K_INI
+    # Preset K's file is written too when it is in the game; it is left alone (not created) when K isn't installed
+    if deep is not None or net is not None:
+        # Preset K keeps DeepReuse under [Network]; NetworkResolution is [Upscaling] in both files
+        for path, deep_section in [(ini, SECTION)] + ([(k_ini, K_SECTION)] if k_ini.is_file() else []):
+            text = helix_opti._read(path) if path.is_file() else HEADER
+            new = text
+            if deep is not None:
+                new = (ini_unset(new, "DeepReuse", deep_section) if deep == "default"
+                       else ini_set(new, "DeepReuse", deep, deep_section))
+            if net is not None:
+                new = (ini_unset(new, "NetworkResolution") if net == "default"
+                       else ini_set(new, "NetworkResolution", net))
+            # nothing to write (a default with no override in place): don't create the file
+            if new != text:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                helix_opti._write(path, new)
     # a Scaler install reads DeepReuse from OptiScaler.ini and copies it to helixsr.ini at game start
     if route == "scaler" and deep is not None and r["opti"] and r["opti"].is_file():
         opti_text = helix_opti._read(r["opti"])
         changed = helix_opti.ini_set(opti_text, "HelixSR", "DeepReuse", "auto" if deep == "default" else deep)
         if changed != opti_text:
             helix_opti._write(r["opti"], changed)
-    # nothing to write (a default with no override in place): don't create the file
-    if new != text:
-        ini.parent.mkdir(parents=True, exist_ok=True)
-        helix_opti._write(ini, new)
     return status(exe_folder, route, fsr_targets, ini_hint)

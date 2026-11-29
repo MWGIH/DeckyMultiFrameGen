@@ -165,8 +165,9 @@ them when the game starts, so restart the game after a change:
 
 The plugin writes `[Upscaling] DeepReuse` and `NetworkResolution` in `helixsr.ini` next to HelixSR's DLL and, for HelixSR
 Scaler, the same `DeepReuse` in `OptiScaler.ini` `[HelixSR]` (the place HelixSR Scaler documents; it copies it to
-`helixsr.ini` at every game start and keeps the other settings there). `Default` removes the plugin's override
-(`DeepReuse=auto` in `OptiScaler.ini`), so HelixSR's own defaults apply.
+`helixsr.ini` at every game start and keeps the other settings there). A game that also has Preset K gets both settings
+in `k/helixsr.ini` too, the file the K network reads (`DeepReuse` sits under `[Network]` there). `Default` removes the
+plugin's override (`DeepReuse=auto` in `OptiScaler.ini`), so HelixSR's own defaults apply.
 
 Measured on an Ayaneo 2 (Radeon 680M, 15 W) in [fsr4-handheld's quality
 scores](https://github.com/LaurensBosscher/fsr4-handheld/blob/main/research/2026-11-28-quality-scores.md): at 1200p
