@@ -42,7 +42,7 @@ import {
   type InstallId,
   type InstallRefresh,
 } from "../installs";
-import { INSTALL_ABOUT } from "./FirstRunSetup";
+import { askHelixBuild, INSTALL_ABOUT } from "./FirstRunSetup";
 
 const CHOICE_LABELS: Record<GameChoice, string> = {
   none: "Off",
@@ -305,7 +305,6 @@ export function GameSection({
     const names = missing.map((id) => INSTALL_NAMES[id]);
     const what = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
     const notes = missing.map((id) => `${INSTALL_NAMES[id]}: ${INSTALL_ABOUT[id].about}`).join("\n");
-    const build = helix?.build !== false;
     showModal(
       <ConfirmModal
         strTitle={`Install ${what}?`}
@@ -313,7 +312,7 @@ export function GameSection({
           <div style={{ whiteSpace: "pre-line" }}>
             {`${label} needs ${what}, which ${names.length > 1 ? "aren't" : "isn't"} installed yet. Install ` +
           `${names.length > 1 ? "them" : "it"} now? ${gameName} is set to ${label} once ${names.length > 1 ? "they're" : "it's"} done.\n\n${notes}` +
-          (missing.includes("helixsr") ? `\n\nBuild HelixSR is ${build ? "on" : "off"} (change it in Backends).` : "")}
+          (missing.includes("helixsr") ? "\n\nYou're asked next whether to build HelixSR." : "")}
           </div>
         }
         strOKButtonText="Install"
@@ -323,9 +322,14 @@ export function GameSection({
             toast("Wait for the installs or updates going on to finish, then pick again.");
             return;
           }
+          askHelixBuild(missing, (build) => start(build));
+        }}
+      />,
+    );
+    const start = (build: boolean | undefined) => {
           setInstallingFor({ appid, choice: c });
           installBackends(missing, {
-            helixBuild: missing.includes("helixsr") ? build : undefined,
+            helixBuild: build,
             refresh,
             after: (failed) => {
               setInstallingFor(null);
@@ -338,9 +342,7 @@ export function GameSection({
             setInstallingFor(null);
             toast(`Couldn't install ${what}: ${e}`);
           });
-        }}
-      />,
-    );
+    };
   };
   const installingHere = installingFor && installingFor.appid === selected?.appid ? installingFor : null;
   const name =
