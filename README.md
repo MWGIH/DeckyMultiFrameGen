@@ -262,7 +262,7 @@ Test builds from other branches are published as the [`test` prerelease](https:/
 ### First start
 
 With nothing installed yet, the panel opens with **Get started**: **Choose what to install** lists OptiScaler, FSR4
-Injector, HelixSR (with its **Build HelixSR** switch), MAKO and ANR FG, with what each is for. The ticked ones are
+Injector, HelixSR, MAKO and ANR FG, with what each is for. With HelixSR ticked you're asked whether to build it. The ticked ones are
 installed in one go with one progress bar, and one restart prompt comes at the end if MAKO or a built HelixSR needs it.
 Later, **Install more options** (above Show backends) opens the same list for whatever isn't installed.
 

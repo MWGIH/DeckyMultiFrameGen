@@ -54,27 +54,56 @@ export const INSTALL_ABOUT: Record<InstallId, { label: string; about: string; re
   },
 };
 
-const BUILD_ABOUT =
-  "Needed for HLX DLSS and HelixSR Scaler. Takes a few minutes, needs Proton installed in Steam, and downloads " +
-  "NVIDIA's DLSS DLL (NVIDIA's licence applies). Off: only the FSR drop-in (HLX FSR 4), with no build.";
+// HelixSR's build is asked for each time HelixSR is installed from here or from Use: there's no default
+function BuildQuestion({ onAnswer, closeModal }: { onAnswer: (build: boolean) => void; closeModal?: () => void }) {
+  const answer = (build: boolean) => {
+    closeModal?.();
+    onAnswer(build);
+  };
+  return (
+    <ModalRoot onCancel={closeModal} closeModal={closeModal}>
+      <DialogHeader>Build HelixSR?</DialogHeader>
+      <Field
+        description={
+          "Building gives HLX DLSS and HelixSR Scaler as well as the FSR drop-in. It takes a few minutes, needs " +
+          "Proton installed in Steam, and downloads NVIDIA's DLSS DLL (NVIDIA's licence applies). Without it, games " +
+          "get only the FSR drop-in (HLX FSR 4), with no build. You can change this later with Build HelixSR in " +
+          "Backends."
+        }
+        bottomSeparator="none"
+      />
+      <Focusable
+        flow-children="column"
+        style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "12px" }}
+      >
+        <DialogButton onClick={() => answer(true)}>Build HelixSR (HLX DLSS, Scaler and FSR)</DialogButton>
+        <DialogButton onClick={() => answer(false)}>Don't build (FSR drop-in only)</DialogButton>
+        <DialogButton onClick={closeModal}>Cancel</DialogButton>
+      </Focusable>
+    </ModalRoot>
+  );
+}
+
+// Asks the question above when HelixSR is among the installs, then goes on (closing it cancels the install)
+export function askHelixBuild(ids: InstallId[], go: (build: boolean | undefined) => void) {
+  if (ids.includes("helixsr")) showModal(<BuildQuestion onAnswer={go} />);
+  else go(undefined);
+}
 
 function InstallDialog({
   missing,
-  helixBuild,
   intro,
   onInstall,
   closeModal,
 }: {
   missing: InstallId[];
-  helixBuild: boolean;
   intro: string;
-  onInstall: (ids: InstallId[], helixBuild: boolean) => void;
+  onInstall: (ids: InstallId[], helixBuild: boolean | undefined) => void;
   closeModal?: () => void;
 }) {
   const [picked, setPicked] = useState<Set<InstallId>>(
     () => new Set(missing.filter((id) => INSTALL_ABOUT[id].recommended)),
   );
-  const [build, setBuild] = useState(helixBuild);
   const toggle = (id: InstallId, on: boolean) => {
     const next = new Set(picked);
     if (on) next.add(id);
@@ -83,7 +112,7 @@ function InstallDialog({
   };
   const ids = missing.filter((id) => picked.has(id));
   const notes: string[] = [];
-  if (picked.has("helixsr") && build) notes.push("HelixSR's build takes a few minutes.");
+  if (picked.has("helixsr")) notes.push("You're asked next whether to build HelixSR.");
   if (picked.has("helixsr") || picked.has("mako")) notes.push("A restart is asked for at the end.");
   return (
     <ModalRoot onCancel={closeModal} closeModal={closeModal}>
@@ -101,11 +130,6 @@ function InstallDialog({
               checked={picked.has(id)}
               onChange={(on) => toggle(id, on)}
             />
-            {id === "helixsr" && picked.has("helixsr") && (
-              <div style={{ paddingLeft: "16px" }}>
-                <ToggleField label="Build HelixSR" description={BUILD_ABOUT} checked={build} onChange={setBuild} />
-              </div>
-            )}
           </div>
         ))}
         <Field
@@ -123,7 +147,7 @@ function InstallDialog({
           disabled={!ids.length}
           onClick={() => {
             closeModal?.();
-            onInstall(ids, build);
+            askHelixBuild(ids, (build) => onInstall(ids, build));
           }}
         >
           Install
@@ -136,11 +160,10 @@ function InstallDialog({
 
 export function openInstallDialog(
   missing: InstallId[],
-  helixBuild: boolean,
   intro: string,
-  onInstall: (ids: InstallId[], helixBuild: boolean) => void,
+  onInstall: (ids: InstallId[], helixBuild: boolean | undefined) => void,
 ) {
-  showModal(<InstallDialog missing={missing} helixBuild={helixBuild} intro={intro} onInstall={onInstall} />);
+  showModal(<InstallDialog missing={missing} intro={intro} onInstall={onInstall} />);
 }
 
 // Backends not installed yet, in the order they're offered
@@ -179,7 +202,6 @@ export function showGetStarted(backends: Backend[] | null, done: boolean | null)
 // (both open the same dialog), so nobody needs the backend list to get started
 export function FirstRunSetup({
   backends,
-  helix,
   refresh,
   done,
   markDone,
@@ -187,14 +209,11 @@ export function FirstRunSetup({
   const { batch, starting } = useInstallState();
   const missing = missingBackends(backends);
   const busy = !!batch || !!starting;
-  const install = (ids: InstallId[], build: boolean) => {
+  const install = (ids: InstallId[], build: boolean | undefined) => {
     markDone();
-    installBackends(ids, {
-      helixBuild: ids.includes("helixsr") ? build : undefined,
-      refresh,
-    });
+    installBackends(ids, { helixBuild: build, refresh });
   };
-  const open = (intro: string) => openInstallDialog(missing, helix?.build !== false, intro, install);
+  const open = (intro: string) => openInstallDialog(missing, intro, install);
 
   if (busy || !missing.length || !showGetStarted(backends, done)) return null;
   return (
@@ -226,7 +245,7 @@ export function FirstRunSetup({
 }
 
 // Under the update notice: for whatever isn't installed yet
-export function InstallMoreButton({ backends, helix, refresh, markDone }: Props & { markDone: () => void }) {
+export function InstallMoreButton({ backends, refresh, markDone }: Props & { markDone: () => void }) {
   const { batch, starting } = useInstallState();
   const missing = missingBackends(backends);
   if (batch || starting || !missing.length) return null;
@@ -237,11 +256,10 @@ export function InstallMoreButton({ backends, helix, refresh, markDone }: Props 
         onClick={() =>
           openInstallDialog(
             missing,
-            helix?.build !== false,
             "These aren't installed yet. Tick what you want; removing is in Backends.",
             (ids, build) => {
               markDone();
-              installBackends(ids, { helixBuild: ids.includes("helixsr") ? build : undefined, refresh });
+              installBackends(ids, { helixBuild: build, refresh });
             },
           )
         }
