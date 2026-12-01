@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Field, PanelSectionRow } from "@decky/ui";
-import { fpsStatus, type FpsStatus, type FpsSummary, type GameChoice } from "../api";
+import { fpsStatus, setIngameFg, type FpsStatus, type FpsSummary, type GameChoice } from "../api";
+import { BelowDropdown } from "./BelowDropdown";
 
 const POLL_MS = 2000;
 
@@ -11,7 +12,7 @@ function duration(s: number): string {
   return `${Math.floor(min / 60)} h ${min % 60} min`;
 }
 
-// What was left out of the average and why, e.g. "3 min left out: start-up, menus at 90 FPS"
+// What was left out of the average and why, e.g. "3 min left out (start-up, menus at 90 FPS)"
 function ignoredText(s: FpsSummary): string {
   if (s.ignored_s < 1) return "nothing left out";
   const why: string[] = [];
@@ -21,10 +22,13 @@ function ignoredText(s: FpsSummary): string {
   return `${duration(s.ignored_s)} left out (${why.join(", ")})`;
 }
 
+const fgText = (s: FpsSummary) => `Frame gen: ${s.fg || "none known"}.`;
+
 /**
  * Average output FPS (every frame on screen, generated frames included) under "Currently set": while the game
- * runs, the session so far; afterwards, the last session with the game's current Use choice. Kept in the plugin
- * only, nothing is sent anywhere.
+ * runs, the session so far; afterwards, the last session with the game's current Use choice, with the frame gen it
+ * ran with. Below it, the game's own frame gen as set in the game (the plugin can't read in-game settings). Kept in
+ * the plugin only, nothing is sent anywhere.
  */
 export function FpsLine({
   appid,
@@ -38,9 +42,9 @@ export function FpsLine({
   label: (c: GameChoice) => string;
 }) {
   const [status, setStatus] = useState<FpsStatus | null>(null);
+  const [reload, setReload] = useState(0);
   useEffect(() => {
     let cancelled = false;
-    setStatus(null);
     const load = () =>
       fpsStatus(appid)
         .then((s) => {
@@ -53,17 +57,22 @@ export function FpsLine({
       cancelled = true;
       clearInterval(id);
     };
-  }, [appid]);
+  }, [appid, reload]);
+  useEffect(() => setStatus(null), [appid]);
   if (!status) return null;
 
   const device = status.device ? ` · ${status.device}` : "";
-  const others = Object.entries(status.saved)
-    .filter(([c, s]) => c !== choice && s?.avg_fps != null)
-    .map(([c, s]) => `${label(c as GameChoice)} ${s!.avg_fps}`);
-  const othersText = others.length ? ` Other options last time: ${others.join(", ")}.` : "";
+  const saved = Object.values(status.saved)
+    .filter((s) => s?.avg_fps != null)
+    .sort((a, b) => b.started - a.started);
+  const last = saved.find((s) => s.choice === choice);
+  const others = saved
+    .filter((s) => s !== last)
+    .map((s) => `${label(s.choice)}${s.fg ? ` (${s.fg})` : ""} ${s.avg_fps}`);
+  const othersText = others.length ? ` Other results: ${others.join(", ")}.` : "";
 
-  let title: string;
-  let about: string;
+  let title: string | null = null;
+  let about = "";
   if (running && status.live) {
     const s = status.live;
     if (status.status === "unavailable") {
@@ -71,25 +80,43 @@ export function FpsLine({
       about = `Needs Game Mode's gamescope with frame time queries (${status.error}).${device}`;
     } else if (s.avg_fps == null) {
       title = "Average output FPS: measuring…";
-      about = `The first ${duration(20)} after the game starts and loading screens are left out.${device}`;
+      about = `The first ${duration(20)} after the game starts and loading screens are left out. ${fgText(s)}${device}`;
     } else {
       title = `Average output FPS: ${s.avg_fps}`;
-      about = `This session so far: ${duration(s.counted_s)} counted, ${ignoredText(s)}. Counts every frame on screen, generated frames included.${device}`;
+      about = `This session so far: ${duration(s.counted_s)} counted, ${ignoredText(s)}. ${fgText(s)} Counts every frame on screen, generated frames included.${device}`;
     }
-  } else {
-    const s = status.saved[choice];
-    if (!s || s.avg_fps == null) {
-      if (!others.length) return null;
-      title = "Average output FPS: not measured with this option yet";
-      about = `${othersText.trim()}${device}`;
-    } else {
-      title = `Average output FPS: ${s.avg_fps}`;
-      about = `Last session with ${label(choice)}: ${duration(s.counted_s)} counted, ${ignoredText(s)}. Counts every frame on screen, generated frames included.${othersText}${device}`;
-    }
+  } else if (last) {
+    title = `Average output FPS: ${last.avg_fps}`;
+    about = `Last session with ${label(choice)}: ${duration(last.counted_s)} counted, ${ignoredText(last)}. ${fgText(last)} Counts every frame on screen, generated frames included.${othersText}${device}`;
+  } else if (others.length) {
+    title = "Average output FPS: not measured with this option yet";
+    about = `${othersText.trim()}${device}`;
   }
+
+  const options = [{ data: "", label: "Off or not used" }].concat(
+    status.ingame_fg_options.map((o) => ({ data: o, label: o })),
+  );
+  const pickIngame = (value: string) =>
+    setIngameFg(appid, value)
+      .then(() => setReload((n) => n + 1))
+      .catch(() => {});
+
   return (
-    <PanelSectionRow>
-      <Field label={title} description={about} bottomSeparator="none" />
-    </PanelSectionRow>
+    <>
+      {title && (
+        <PanelSectionRow>
+          <Field label={title} description={about} bottomSeparator="none" />
+        </PanelSectionRow>
+      )}
+      <PanelSectionRow>
+        <BelowDropdown
+          label="Frame gen set in the game"
+          description="The game's own frame generation, as you set it in the game's options. The plugin can't see in-game settings, so this is saved with the FPS result."
+          rgOptions={options}
+          selectedOption={status.ingame_fg}
+          onChange={(o) => pickIngame(String(o.data))}
+        />
+      </PanelSectionRow>
+    </>
   );
 }

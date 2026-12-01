@@ -130,6 +130,15 @@ class Session:
         self._frames = 0
         self._secs = 0.0
         self._win_start: float | None = None
+        self.fg_seconds: dict[str, float] = {}   # frame generation label -> seconds it was seen
+
+    def note_fg(self, label: str, secs: float) -> None:
+        self.fg_seconds[label] = self.fg_seconds.get(label, 0.0) + secs
+
+    @property
+    def fg(self) -> str:
+        """The frame generation the session ran with longest, e.g. "MAKO 2x"; "" for none or not known."""
+        return max(self.fg_seconds, key=self.fg_seconds.get) if self.fg_seconds else ""
 
     def add(self, frametime_s: float, at: float | None = None) -> None:
         at = time.monotonic() - self.mono_start if at is None else at
@@ -153,14 +162,16 @@ class Session:
         self._frames, self._secs, self._win_start = 0, 0.0, None
 
     def summary(self) -> dict:
-        return {**summarize(self.windows), "appid": self.appid, "choice": self.choice,
+        return {**summarize(self.windows), "appid": self.appid, "choice": self.choice, "fg": self.fg,
                 "started": int(self.started), "length_s": round(time.time() - self.started, 1)}
 
 
 # --- storage (local only) ---------------------------------------------------------------------------------------
 
 class Store:
-    """fps.json: {appid: {choice: {"last": summary, "device": name}}}. Only kept here; nothing is sent anywhere."""
+    """fps.json: {appid: {key: {"last": summary, "device": name}}}, key = Use choice, plus "|<frame gen>" when it
+    was known (e.g. "mako|MAKO 2x"), so each multiplier keeps its own result. Only kept here; nothing is sent
+    anywhere."""
 
     def __init__(self, path: Path):
         self.path = path
@@ -176,7 +187,8 @@ class Store:
         if summary.get("avg_fps") is None:
             return   # nothing counted (e.g. quit during the warm-up): keep the last result
         data = self.load()
-        data.setdefault(summary["appid"], {})[summary["choice"]] = {"last": summary, "device": device}
+        key = summary["choice"] + (f"|{summary['fg']}" if summary.get("fg") else "")
+        data.setdefault(summary["appid"], {})[key] = {"last": summary, "device": device}
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, indent=1, sort_keys=True))
@@ -345,11 +357,14 @@ class GamescopeControl:
 # --- the monitor the plugin runs --------------------------------------------------------------------------------
 
 SAVE_EVERY_S = 60.0
+FG_PROBE_S = 10.0
 
 
 class FpsMonitor:
-    def __init__(self, store: Store, user: str | None = None, log=None):
+    def __init__(self, store: Store, user: str | None = None, log=None, fg_probe=None):
+        """fg_probe: async (appid, choice) -> the frame generation running, e.g. "MAKO 2x" ("" for none)."""
         self.store = store
+        self.fg_probe = fg_probe
         self.log = log
         try:
             self.uid = pwd.getpwnam(user).pw_uid if user else None
@@ -386,8 +401,22 @@ class FpsMonitor:
             self.session = None
         self.status = "idle"
 
+    async def _probe_fg(self, session: Session) -> None:
+        while self.fg_probe:
+            try:
+                label = await self.fg_probe(session.appid, session.choice)
+                if label:
+                    session.note_fg(label, FG_PROBE_S)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                if self.log:
+                    self.log(f"frame generation check failed: {e}")
+            await asyncio.sleep(FG_PROBE_S)
+
     async def _run(self, session: Session) -> None:
         gc = None
+        probe = asyncio.get_event_loop().create_task(self._probe_fg(session))
         try:
             gc = await GamescopeControl.connect(self.uid)
             self.status = "measuring"
@@ -411,6 +440,7 @@ class FpsMonitor:
             if self.log:
                 self.log(f"FPS measuring stopped: {e}")
         finally:
+            probe.cancel()
             if gc:
                 gc.close()
 

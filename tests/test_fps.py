@@ -81,6 +81,15 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(s.windows[-1], (4, 1, 3.0))
 
 
+class FgTests(unittest.TestCase):
+    def test_longest_frame_gen_kept(self):
+        s = fps.Session("1", "mako", now=0)
+        s.note_fg("MAKO 2x", 30)
+        s.note_fg("MAKO 3x", 300)
+        self.assertEqual(s.summary()["fg"], "MAKO 3x")
+        self.assertEqual(fps.Session("1", "none", now=0).summary()["fg"], "")
+
+
 class DeviceTests(unittest.TestCase):
     def dmi(self, **fields):
         d = Path(tempfile.mkdtemp())
@@ -106,8 +115,10 @@ class StoreTests(unittest.TestCase):
         store.save_session({"appid": "10", "choice": "mako", "avg_fps": 40.0}, "Steam Deck OLED")
         store.save_session({"appid": "10", "choice": "optiscaler", "avg_fps": 50.0}, "Steam Deck OLED")
         store.save_session({"appid": "10", "choice": "mako", "avg_fps": None}, "Steam Deck OLED")  # kept
+        store.save_session({"appid": "10", "choice": "mako", "fg": "MAKO 2x", "avg_fps": 60.0}, "Steam Deck OLED")
         game = store.game("10")
         self.assertEqual(game["mako"]["last"]["avg_fps"], 40.0)
+        self.assertEqual(game["mako|MAKO 2x"]["last"]["avg_fps"], 60.0)
         self.assertEqual(game["optiscaler"]["device"], "Steam Deck OLED")
 
 

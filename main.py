@@ -33,9 +33,51 @@ OPTI_PLAIN_GAMES = {"4115450"}   # Phantom Blade Zero
 MAKO = MakoPlugin()  # MAKO Decky's backend (vendored); its methods are exposed below as mako_<name>
 FSR4 = FSR4Injector(Path(decky.DECKY_PLUGIN_RUNTIME_DIR), Path(decky.DECKY_PLUGIN_SETTINGS_DIR))
 ANR = ANRFG(Path(decky.DECKY_PLUGIN_RUNTIME_DIR))
+# The game's own frame generation, as the user says it's set in the game (the plugin can't read in-game settings)
+INGAME_FG = ["XeSS FG 2x", "XeSS FG 3x", "XeSS FG 4x", "FSR FG 2x", "DLSS FG 2x", "DLSS FG 3x", "DLSS FG 4x"]
+
+
+def _mako_fg_label(appid: str) -> str:
+    """What MAKO's Renderer applies in the running game, e.g. "MAKO 2x" or "MAKO adaptive up to 4x"."""
+    service = MAKO.runtime_state_service
+    status = service.get_status("", appid)
+    for ctx in status.get("contexts") or []:
+        if not service._belongs_to_app(ctx, appid):
+            continue
+        applied = ctx.get("applied") or {}
+        if not applied.get("frame_generation_enabled") or not ctx.get("frame_generation_active"):
+            return "MAKO FG off"
+        if applied.get("adaptive"):
+            target = applied.get("target_fps")
+            return (f"MAKO adaptive up to {applied.get('adaptive_max_multiplier')}x"
+                    + (f", {target} FPS target" if target else ""))
+        return f"MAKO {applied.get('multiplier')}x"
+    return ""
+
+
+async def _fg_label(appid: str, choice: str) -> str:
+    """The frame generation running in the game, for the FPS result: MAKO's from its Renderer, HelixSR's if its
+    switch is on, and the in-game one the user set in the panel. "" when none is known."""
+    parts = []
+    used = choice.split("+")
+    if "mako" in used:
+        mako = await asyncio.to_thread(_mako_fg_label, appid)
+        if mako:
+            parts.append(mako)
+    if "helixsr" in used:
+        game = await _for_game(appid, HELIXSR.game_status)
+        folder = game.get("exe_folder") if game.get("current") == "scaler" else None
+        if folder and await asyncio.to_thread(helix_fg.enabled, folder):
+            parts.append("HelixSR FG")
+    ingame = SETTINGS.game_value(appid, "ingame_fg")
+    if ingame in INGAME_FG:
+        parts.append(f"in game: {ingame}")
+    return " + ".join(parts)
+
+
 # average output FPS per game and Use choice, kept only in the settings folder (nothing is sent anywhere)
 FPS = FpsMonitor(FpsStore(Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "fps.json"), decky.DECKY_USER,
-                 lambda m: decky.logger.warning(m))
+                 lambda m: decky.logger.warning(m), _fg_label)
 updates.use_cache_file(Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "github-api-cache.json")
 _APPID = re.compile(r"\d{1,10}")
 
@@ -1335,7 +1377,20 @@ class Plugin:
         FPS.watch(appid, SETTINGS.game_choice(appid) if appid else "none")
 
     async def fps_status(self, appid: str) -> dict:
-        return FPS.game_status(_valid_appid(appid))
+        appid = _valid_appid(appid)
+        out = FPS.game_status(appid)
+        if out.get("live") is not None:
+            out["live"]["fg"] = await _fg_label(appid, out["live"]["choice"]) or out["live"]["fg"]
+        return {**out, "ingame_fg": SETTINGS.game_value(appid, "ingame_fg") or "", "ingame_fg_options": INGAME_FG}
+
+    async def set_ingame_fg(self, appid: str, value: str = "") -> str:
+        """The game's own frame generation as set in the game ("" for off), kept with the FPS results."""
+        appid = _valid_appid(appid)
+        if value in INGAME_FG:
+            SETTINGS.set_game_value(appid, "ingame_fg", value)
+        else:
+            SETTINGS.clear_game_value(appid, "ingame_fg")
+        return SETTINGS.game_value(appid, "ingame_fg") or ""
 
     async def log_error(self, message: str) -> None:
         decky.logger.error(f"frontend: {message}")

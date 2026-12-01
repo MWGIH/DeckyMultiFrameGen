@@ -589,6 +589,7 @@ export const anrModelSize = callable<
 export type FpsSummary = {
   appid: string;
   choice: GameChoice;
+  fg: string; // frame generation it ran with, e.g. "MAKO 2x"; "" when none is known
   avg_fps: number | null;
   counted_s: number;
   ignored_s: number;
@@ -605,7 +606,10 @@ export type FpsStatus = {
   status: "idle" | "measuring" | "waiting" | "unavailable";
   error: string;
   live: FpsSummary | null;
-  saved: Partial<Record<GameChoice, FpsSummary>>;
+  saved: Record<string, FpsSummary>; // by Use choice, plus "|<frame gen>"
+  ingame_fg: string;
+  ingame_fg_options: string[];
 };
 export const fpsWatch = callable<[appid: string], void>("fps_watch");
 export const fpsStatus = callable<[appid: string], FpsStatus>("fps_status");
+export const setIngameFg = callable<[appid: string, value: string], string>("set_ingame_fg");
