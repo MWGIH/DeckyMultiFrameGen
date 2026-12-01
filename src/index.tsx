@@ -31,6 +31,7 @@ import {
 } from "./api";
 import { Content as MakoContent } from "./mako/components/Content";
 import { startDailyUpdateCheck } from "./dailyUpdateCheck";
+import { startFpsWatch } from "./fpsWatch";
 import { PLUGIN_NAME, reopenAfterUpdate } from "./reopenAfterUpdate";
 import { useTouchScroll } from "./touchScroll";
 
@@ -214,6 +215,7 @@ const onGameRepatched = (name: string) =>
 
 export default definePlugin(() => {
   const stopUpdateCheck = startDailyUpdateCheck();
+  const stopFpsWatch = startFpsWatch();
   const repatched = addEventListener<[string]>(GAME_REPATCHED, onGameRepatched);
   reopenAfterUpdate().catch(() => {});
   return {
@@ -224,6 +226,7 @@ export default definePlugin(() => {
     icon: <LuGalleryHorizontalEnd />,
     onDismount: () => {
       stopUpdateCheck();
+      stopFpsWatch();
       removeEventListener(GAME_REPATCHED, repatched);
     },
   };

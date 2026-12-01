@@ -584,3 +584,28 @@ export const anrModelSize = callable<
   [appid: string, size: string],
   { ok: boolean; error?: string; model_size?: string | null }
 >("anr_model_size");
+
+// Average output FPS (frames on screen, generated ones included), kept only in the plugin: see py_modules/multifg/fps.py
+export type FpsSummary = {
+  appid: string;
+  choice: GameChoice;
+  avg_fps: number | null;
+  counted_s: number;
+  ignored_s: number;
+  warmup_s: number;
+  stalled_s: number;
+  menus_s: number;
+  top_fps: number | null;
+  menus_left_out: boolean;
+  started: number;
+  length_s: number;
+};
+export type FpsStatus = {
+  device: string;
+  status: "idle" | "measuring" | "waiting" | "unavailable";
+  error: string;
+  live: FpsSummary | null;
+  saved: Partial<Record<GameChoice, FpsSummary>>;
+};
+export const fpsWatch = callable<[appid: string], void>("fps_watch");
+export const fpsStatus = callable<[appid: string], FpsStatus>("fps_status");

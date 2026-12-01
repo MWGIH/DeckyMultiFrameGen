@@ -16,6 +16,7 @@ from multifg.fsr4injector import FSR4Injector
 from multifg.helixsr import OPTI_RELEASE, HelixSR
 from multifg.opti_job import OptiInstallJob
 from multifg import fsr4lite, fsr4overrides
+from multifg.fps import FpsMonitor, Store as FpsStore
 from multifg.optiscaler import FSR4_VARIANTS, OPTISCALER_ARCHIVE_ASSET, OptiScaler
 from multifg.settings import Settings
 
@@ -32,6 +33,9 @@ OPTI_PLAIN_GAMES = {"4115450"}   # Phantom Blade Zero
 MAKO = MakoPlugin()  # MAKO Decky's backend (vendored); its methods are exposed below as mako_<name>
 FSR4 = FSR4Injector(Path(decky.DECKY_PLUGIN_RUNTIME_DIR), Path(decky.DECKY_PLUGIN_SETTINGS_DIR))
 ANR = ANRFG(Path(decky.DECKY_PLUGIN_RUNTIME_DIR))
+# average output FPS per game and Use choice, kept only in the settings folder (nothing is sent anywhere)
+FPS = FpsMonitor(FpsStore(Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "fps.json"), decky.DECKY_USER,
+                 lambda m: decky.logger.warning(m))
 updates.use_cache_file(Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "github-api-cache.json")
 _APPID = re.compile(r"\d{1,10}")
 
@@ -1323,6 +1327,16 @@ class Plugin:
                                        guard(fsr4injector), guard(anrfg))
         return dict(zip(("plugin", "optiscaler", "helixsr", "mako", "fsr4injector", "anrfg"), results))
 
+    async def fps_watch(self, appid: str = "") -> None:
+        """The game running now ("" for none), from the frontend: measuring follows it."""
+        appid = str(appid or "")
+        if appid and not _APPID.fullmatch(appid):
+            return
+        FPS.watch(appid, SETTINGS.game_choice(appid) if appid else "none")
+
+    async def fps_status(self, appid: str) -> dict:
+        return FPS.game_status(_valid_appid(appid))
+
     async def log_error(self, message: str) -> None:
         decky.logger.error(f"frontend: {message}")
 
@@ -1338,6 +1352,7 @@ class Plugin:
         watch = getattr(self, "_update_watch", None)
         if watch:
             watch.cancel()
+        FPS.stop()
         try:
             await MAKO._unload()
         except Exception:

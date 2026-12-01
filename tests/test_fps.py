@@ -1,0 +1,199 @@
+"""Average output FPS: gameplay heuristic, device names, storage and the gamescope_control client."""
+import asyncio
+import os
+import struct
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "py_modules"))
+
+from multifg import fps  # noqa: E402
+
+
+def windows(spec, start=fps.WARMUP_S):
+    """spec: [(fps, seconds), ...] -> one-second windows starting after the warm-up."""
+    out, t = [], start
+    for rate, secs in spec:
+        for _ in range(secs):
+            out.append((t, int(rate), 1.0))
+            t += 1
+    return out
+
+
+class SummarizeTests(unittest.TestCase):
+    def test_menus_at_cap_left_out_when_gameplay_dips(self):
+        # 2 minutes of menu at 90, 5 minutes of gameplay at 35, menu again
+        s = fps.summarize(windows([(90, 120), (35, 300), (90, 60)]))
+        self.assertTrue(s["menus_left_out"])
+        self.assertEqual(s["avg_fps"], 35.0)
+        self.assertEqual(s["menus_s"], 180.0)
+        self.assertEqual(s["counted_s"], 300.0)
+
+    def test_game_at_cap_all_the_time_keeps_everything(self):
+        s = fps.summarize(windows([(90, 200), (88, 20), (90, 100)]))
+        self.assertFalse(s["menus_left_out"])
+        self.assertGreater(s["avg_fps"], 89)
+        self.assertEqual(s["counted_s"], 320.0)
+
+    def test_short_dips_dont_drop_the_cap(self):
+        # 20 s below the cap is not enough gameplay to call the rest menus
+        s = fps.summarize(windows([(90, 200), (40, 20), (90, 100)]))
+        self.assertFalse(s["menus_left_out"])
+
+    def test_short_peaks_in_gameplay_stay(self):
+        spec = []
+        for _ in range(30):
+            spec += [(40, 8), (60, 2)]   # 2-second peaks, never 5 in a row
+        s = fps.summarize(windows(spec))
+        self.assertFalse(s["menus_left_out"])
+        self.assertAlmostEqual(s["avg_fps"], 44.0, places=1)
+
+    def test_warmup_and_stalls_ignored(self):
+        w = windows([(90, 20)], start=0) + windows([(2, 10), (45, 60)])
+        s = fps.summarize(w)
+        self.assertEqual(s["warmup_s"], 20.0)
+        self.assertEqual(s["stalled_s"], 10.0)
+        self.assertEqual(s["ignored_s"], 30.0)
+        self.assertEqual(s["avg_fps"], 45.0)
+
+    def test_nothing_counted(self):
+        self.assertIsNone(fps.summarize(windows([(60, 10)], start=0))["avg_fps"])
+
+
+class SessionTests(unittest.TestCase):
+    def test_frames_grouped_into_windows(self):
+        s = fps.Session("1", "optiscaler", now=0)
+        t = 0.0
+        for _ in range(100):           # 100 frames at 40 fps = 2.5 s
+            t += 0.025
+            s.add(0.025, at=t)
+        s._close()
+        self.assertEqual(sum(f for _, f, _ in s.windows), 100)
+        self.assertAlmostEqual(sum(x for _, _, x in s.windows), 2.5)
+
+    def test_long_frame_is_its_own_window(self):
+        s = fps.Session("1", "none", now=0)
+        s.add(0.02, at=1)
+        s.add(3.0, at=4)
+        self.assertEqual(s.windows[-1], (4, 1, 3.0))
+
+
+class DeviceTests(unittest.TestCase):
+    def dmi(self, **fields):
+        d = Path(tempfile.mkdtemp())
+        for k, v in fields.items():
+            (d / k).write_text(v + "\n")
+        return fps.device_name(d)
+
+    def test_names(self):
+        self.assertEqual(self.dmi(sys_vendor="Valve", product_name="Jupiter"), "Steam Deck LCD")
+        self.assertEqual(self.dmi(sys_vendor="Valve", product_name="Galileo"), "Steam Deck OLED")
+        self.assertEqual(self.dmi(sys_vendor="ASUSTeK COMPUTER INC.", product_name="ROG Ally RC71L_RC71L"),
+                         "ROG Ally RC71L_RC71L")
+        self.assertEqual(self.dmi(sys_vendor="LENOVO", product_name="83E1", product_version="Legion Go 8APU1"),
+                         "Legion Go 8APU1")
+        self.assertEqual(self.dmi(sys_vendor="Micro-Star International Co., Ltd.", product_name="Claw A1M"),
+                         "Micro-Star Claw A1M")
+        self.assertEqual(self.dmi(), "")
+
+
+class StoreTests(unittest.TestCase):
+    def test_kept_per_game_and_choice(self):
+        store = fps.Store(Path(tempfile.mkdtemp()) / "fps.json")
+        store.save_session({"appid": "10", "choice": "mako", "avg_fps": 40.0}, "Steam Deck OLED")
+        store.save_session({"appid": "10", "choice": "optiscaler", "avg_fps": 50.0}, "Steam Deck OLED")
+        store.save_session({"appid": "10", "choice": "mako", "avg_fps": None}, "Steam Deck OLED")  # kept
+        game = store.game("10")
+        self.assertEqual(game["mako"]["last"]["avg_fps"], 40.0)
+        self.assertEqual(game["optiscaler"]["device"], "Steam Deck OLED")
+
+
+def _msg(obj, opcode, payload=b""):
+    return struct.pack("<II", obj, ((8 + len(payload)) << 16) | opcode) + payload
+
+
+class FakeGamescope:
+    """Just enough of gamescope's Wayland server: one global, and frame times for app 1234."""
+
+    def __init__(self, path, frametimes_ns, version=7):
+        self.path = path
+        self.frametimes = list(frametimes_ns)
+        self.version = version
+        self.requests = []
+
+    async def handle(self, reader, writer):
+        while True:
+            try:
+                head = await reader.readexactly(8)
+            except asyncio.IncompleteReadError:
+                return
+            obj, word = struct.unpack("<II", head)
+            size, op = word >> 16, word & 0xFFFF
+            payload = await reader.readexactly(size - 8)
+            if obj == 1 and op == 1:   # get_registry
+                for name, iface in ((1, "wl_compositor"), (7, "gamescope_control")):
+                    raw = iface.encode() + b"\0"
+                    s = struct.pack("<I", name) + struct.pack("<I", len(raw)) + raw + b"\0" * (-len(raw) % 4)
+                    writer.write(_msg(2, 0, s + struct.pack("<I", self.version if name == 7 else 4)))
+            elif obj == 1 and op == 0:   # sync
+                (cb,) = struct.unpack("<I", payload)
+                writer.write(_msg(cb, 0, struct.pack("<I", 0)))
+            elif obj == 2 and op == 0:   # bind: send feature_support like gamescope does
+                writer.write(_msg(4, 0, struct.pack("<III", 1, 1, 0)))
+            elif obj == 4 and op == 6:   # request_app_performance_stats
+                (app,) = struct.unpack("<I", payload)
+                self.requests.append(app)
+                if self.frametimes:
+                    ft = self.frametimes.pop(0)
+                    writer.write(_msg(4, 3, struct.pack("<III", app, ft & 0xFFFFFFFF, ft >> 32)))
+            await writer.drain()
+
+
+class GamescopeControlTests(unittest.TestCase):
+    def run_with(self, server_version, frametimes, work):
+        async def main():
+            d = tempfile.mkdtemp()
+            sock = os.path.join(d, "gamescope-0")
+            fake = FakeGamescope(sock, frametimes, server_version)
+            server = await asyncio.start_unix_server(fake.handle, path=sock)
+            old = os.environ.get("XDG_RUNTIME_DIR")
+            os.environ["XDG_RUNTIME_DIR"] = d
+            try:
+                return await work(fake)
+            finally:
+                if old is None:
+                    os.environ.pop("XDG_RUNTIME_DIR")
+                else:
+                    os.environ["XDG_RUNTIME_DIR"] = old
+                server.close()
+        return asyncio.run(main())
+
+    def test_reads_frame_times(self):
+        async def work(fake):
+            gc = await fps.GamescopeControl.connect()
+            out = [await gc.frametime(1234, 1.0) for _ in range(3)]
+            gc.close()
+            return out
+        self.assertEqual(self.run_with(7, [25_000_000, 11_111_111, 33_333_333], work), [0.025, 0.011111111, 0.033333333])
+
+    def test_unanswered_request_not_sent_twice(self):
+        async def work(fake):
+            gc = await fps.GamescopeControl.connect()
+            first = await gc.frametime(1234, 0.1)
+            second = await gc.frametime(1234, 0.1)
+            gc.close()
+            return first, second, fake.requests
+        self.assertEqual(self.run_with(7, [], work), (None, None, [1234]))
+
+    def test_old_gamescope_unavailable(self):
+        async def work(fake):
+            with self.assertRaises(fps.GamescopeUnavailable):
+                await fps.GamescopeControl.connect()
+        self.run_with(5, [], work)
+
+
+if __name__ == "__main__":
+    unittest.main()

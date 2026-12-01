@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ButtonItem, ConfirmModal, Field, PanelSection, PanelSectionRow, showModal, ToggleField } from "@decky/ui";
 import { BelowDropdown, openPicker } from "./BelowDropdown";
 import { ProgressRow } from "./ProgressRow";
+import { FpsLine } from "./FpsLine";
 import { GAME_NOTES } from "../gameNotes";
 import { toaster } from "@decky/api";
 import {
@@ -411,6 +412,14 @@ export function GameSection({
                 bottomSeparator="none"
               />
             </PanelSectionRow>
+          )}
+          {detail?.ok && switching === null && (detail.installed || !detail.non_steam || detail.backend !== "none") && (
+            <FpsLine
+              appid={selected.appid}
+              choice={detail.backend ?? "none"}
+              running={gameRunning}
+              label={(c) => CHOICE_LABELS[c].replace(/ \(.*\)$/, "")}
+            />
           )}
           {detail?.ok && gameRunning && (
             <PanelSectionRow>
