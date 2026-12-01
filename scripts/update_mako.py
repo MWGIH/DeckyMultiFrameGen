@@ -102,6 +102,27 @@ def main():
             f.write_text(text.replace('"virtual:mako-release-info";',
                                       f'"{rel}"; // Decky MultiFrameGen: was virtual:mako-release-info'))
             print("release info import", f.relative_to(ROOT))
+    # files MAKO Decky imports from the rest of its repo (../../../engine/..., such as the Ko-fi QR code): copied
+    # into src/mako/engine/ from the same tag, and the import pointed there
+    for f in (ROOT / "src" / "mako").rglob("*.ts*"):
+        text = f.read_text()
+        changed = False
+        for m in set(re.findall(r'"((?:\.\./)+engine/[^"]+)"', text)):
+            up_dir = "plugin/src/" + str(f.parent.relative_to(ROOT / "src" / "mako"))
+            up = os.path.normpath(os.path.join(up_dir, m))
+            data = blob(repo, to, up)
+            if data is None:
+                conflicts.append(f"{f.relative_to(ROOT)} imports {m}, missing at {to}")
+                continue
+            dest = ROOT / "src" / "mako" / up
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+            rel = os.path.relpath(dest, f.parent)
+            text = text.replace(f'"{m}"', f'"{rel}" /* Decky MultiFrameGen: was {m} */')
+            changed = True
+            print("engine file", dest.relative_to(ROOT))
+        if changed:
+            f.write_text(text)
     if (ROOT / "bin" / "mako-diagnostics").exists():
         os.chmod(ROOT / "bin" / "mako-diagnostics", 0o755)
 
