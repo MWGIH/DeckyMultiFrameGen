@@ -54,8 +54,9 @@ exports.forget = onRequest(OPTS, async (req, res) => {
   res.status(204).end();
 });
 
-// Totals only, no IDs: active installs by version, channel, device and OS, new installs per week, removals per month
-exports.stats = onRequest(OPTS, async (req, res) => {
+// Totals only, no IDs: active installs by version, channel, device and OS, new installs per week, removals per month.
+// Private: only callers with Cloud Run invoke permission on the project (the "Install count stats" workflow).
+exports.stats = onRequest({ ...OPTS, invoker: "private" }, async (req, res) => {
   if (req.method !== "GET") return res.status(405).end();
   const tally = (map, key) => (map[key] = (map[key] || 0) + 1);
   const out = { active: 0, removed_pending_purge: 0, version: {}, channel: {}, device: {}, os: {}, new_per_week: {}, removals: {} };
@@ -75,5 +76,5 @@ exports.stats = onRequest(OPTS, async (req, res) => {
     tally(out.os, d.os);
   });
   (await db.collection("removals").get()).forEach((doc) => (out.removals[doc.id] = doc.data()));
-  res.set("Cache-Control", "public, max-age=300").json(out);
+  res.set("Cache-Control", "private, no-store").json(out);
 });

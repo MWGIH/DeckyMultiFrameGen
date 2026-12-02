@@ -1,0 +1,36 @@
+name: Install count stats
+
+# Run from the Actions tab: shows the install count totals (no IDs) in the run's summary.
+# The stats function is private, so this signs in with the FIREBASE_SERVICE_ACCOUNT key.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stats:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read the totals
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          URL: https://europe-west2-steamstats-b40dd.cloudfunctions.net/stats
+        run: |
+          key_file="$RUNNER_TEMP/firebase-key.json"
+          printf '%s' "$KEY" > "$key_file"
+          trap 'rm -f "$key_file"' EXIT
+          gcloud auth activate-service-account --key-file="$key_file" --quiet
+          token=$(gcloud auth print-identity-token --audiences="$URL")
+          curl -fsS -H "Authorization: Bearer $token" "$URL" > stats.json
+          {
+            echo "## Install count"
+            jq -r '"Active installs: \(.active)  ·  Removed, awaiting purge: \(.removed_pending_purge)\n"' stats.json
+            for k in version channel device os new_per_week; do
+              echo "### ${k//_/ }"; echo "| | Installs |"; echo "| --- | --- |"
+              jq -r --arg k "$k" '.[$k] | to_entries | sort_by(.key) | reverse | .[] | "| \(.key) | \(.value) |"' stats.json
+              echo
+            done
+            echo "### removals"; echo "| Month | Disabled | Uninstalled |"; echo "| --- | --- | --- |"
+            jq -r '.removals | to_entries | sort_by(.key) | reverse | .[] | "| \(.key) | \(.value.disabled // 0) | \(.value.uninstalled // 0) |"' stats.json
+          } >> "$GITHUB_STEP_SUMMARY"
