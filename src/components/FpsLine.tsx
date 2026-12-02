@@ -54,6 +54,7 @@ export function FpsLine({
 }) {
   const [status, setStatus] = useState<FpsStatus | null>(null);
   const [reload, setReload] = useState(0);
+  const [compare, setCompare] = useState(false);
   const visible = useQuickAccessVisible();
   useEffect(() => {
     if (!visible) return;
@@ -95,7 +96,9 @@ export function FpsLine({
   const others = saved
     .filter((s) => s !== last)
     .map((s) => `${label(s.choice)}${s.fg ? ` (${s.fg})` : ""} ${s.avg_fps}`);
-  const othersText = others.length ? ` Other results: ${others.join(", ")}.` : "";
+  const othersText = others.length
+    ? ` ${others.length} other result${others.length > 1 ? "s" : ""} under Compare results.`
+    : "";
 
   let title: string | null = null;
   let about = "";
@@ -145,6 +148,15 @@ export function FpsLine({
       .then(() => setReload((n) => n + 1))
       .catch(() => {});
 
+  const when = (t: number) =>
+    new Date(t * 1000).toLocaleString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  const ranked = saved.slice().sort((a, b) => (b.avg_fps ?? 0) - (a.avg_fps ?? 0));
+
   return (
     <>
       {title && (
@@ -152,6 +164,22 @@ export function FpsLine({
           <Field label={title} description={about} bottomSeparator="none" />
         </PanelSectionRow>
       )}
+      {saved.length > 1 && (
+        <PanelSectionRow>
+          <ToggleField label="Compare results" checked={compare} onChange={setCompare} />
+        </PanelSectionRow>
+      )}
+      {compare &&
+        saved.length > 1 &&
+        ranked.map((s) => (
+          <PanelSectionRow key={`${s.choice}|${s.fg}`}>
+            <Field
+              label={`${s.avg_fps} FPS · ${label(s.choice)}${s === last ? " (current)" : ""}`}
+              description={`Frame gen: ${s.fg || "none known"}. ${duration(s.counted_s)} counted, ${ignoredText(s)}. ${when(s.started)}`}
+              bottomSeparator="none"
+            />
+          </PanelSectionRow>
+        ))}
       <PanelSectionRow>
         <ToggleField
           label="Measure FPS"
