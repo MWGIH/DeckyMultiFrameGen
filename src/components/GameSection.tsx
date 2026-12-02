@@ -90,7 +90,7 @@ const SETUP: Record<GameChoice, [string, string]> = {
   "optiscaler+helixsr+mako": ["HelixSR in OptiScaler", "MAKO"],
   fsr4injector: ["FSR 4 (FSR4 Injector)", "game's own"],
   "fsr4injector+mako": ["FSR 4 (FSR4 Injector)", "MAKO"],
-  anrfg: ["game's own", "ANR FG"],
+  anrfg: ["game's own", "ANR FG (only while DLSS FG is on in the game)"],
 };
 
 function setupSummary(choice: GameChoice, running: boolean): string {

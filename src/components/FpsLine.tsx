@@ -112,7 +112,7 @@ export function FpsLine({
       about = `Needs Game Mode's gamescope with frame time queries (${status.error}).${device}`;
     } else if (s.avg_fps == null) {
       title = "Average output FPS: measuring…";
-      about = `The first ${duration(30)} after the game starts and loading screens are left out. ${fgText(s)}${device}`;
+      about = `The first ${duration(30)} after the game starts and loading screens are left out. ${s.fg ? fgText(s) : "Frame gen is checked after that."}${device}`;
     } else {
       title = `Average output FPS: ${s.avg_fps}`;
       about = `This session so far: ${duration(s.counted_s)} counted, ${ignoredText(s)}. ${fgText(s)} Counts every frame on screen, generated frames included.${device}`;
