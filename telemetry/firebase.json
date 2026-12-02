@@ -3,7 +3,7 @@
     {
       "source": "functions",
       "codebase": "multifg",
-      "runtime": "nodejs20"
+      "runtime": "nodejs22"
     }
   ],
   "firestore": [

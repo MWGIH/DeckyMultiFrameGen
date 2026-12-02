@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - run: npm ci
         working-directory: telemetry/functions
       - run: npm test
@@ -44,7 +44,7 @@ jobs:
       - uses: actions/setup-node@v4
         if: steps.key.outputs.has == 'true'
         with:
-          node-version: 20
+          node-version: 22
       # gcloud is preinstalled on GitHub's Ubuntu runners; the key goes to a temp file, removed at the end
       - name: Sign in with the service account
         if: steps.key.outputs.has == 'true'
@@ -75,7 +75,7 @@ jobs:
       - name: Deploy
         if: steps.key.outputs.has == 'true'
         working-directory: telemetry
-        run: npx -y firebase-tools@13 deploy --only functions:multifg,firestore:rules --project "$PROJECT" --force --non-interactive
+        run: npx -y firebase-tools@14 deploy --only functions:multifg,firestore:rules --project "$PROJECT" --force --non-interactive
       - name: Remove the key file
         if: always() && steps.key.outputs.has == 'true'
         run: rm -f "$RUNNER_TEMP/firebase-key.json"
