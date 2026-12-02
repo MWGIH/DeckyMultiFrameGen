@@ -125,6 +125,13 @@ async def _fg_label(appid: str, choice: str) -> str:
         plugin = await _plugin_fg_label(appid, choice)
     parts = [plugin] if plugin else []
     ingame = await _ingame_label(appid)
+    if "anrfg" in choice.split("+") and ANR.installed_in(SETTINGS.game_value(appid, "anr_dir")):
+        # ANR FG replaces the game's DLSS frame generation, so it only runs while that is on in the game
+        if ingame.startswith("DLSS FG"):
+            ingame = "ANR FG" + ingame[len("DLSS FG"):]
+        else:
+            parts.append(f"ANR FG not running (in game: {ingame or 'DLSS FG not seen'})")
+            ingame = ""
     if ingame:
         parts.append(ingame)
     return " + ".join(parts)
@@ -570,6 +577,13 @@ def _anr_on(appid: str, launch: str) -> dict:
     target = _anr_target(appid)
     if not target:
         return {"ok": False, "error": "This game isn't installed"}
+    # ANR's installer refuses while another OptiScaler folder is in the game (seen in Hogwarts Legacy after HelixSR
+    # Scaler): one left behind once nothing else is patched in is swept first
+    t = Path(target)
+    if ((t / leftovers.OPTI_FOLDER).is_dir() and not (t / leftovers.OPTI_FOLDER / leftovers.ANR_RECORD).exists()
+            and not (t / leftovers.opti.MARKER_FILENAME).exists() and not (t / "HelixSR-Scaler.files").exists()):
+        left = leftovers.sweep(t, Path(HOME) / "fgmod")
+        decky.logger.info(f"Leftovers cleaned before ANR FG in {appid}: {left}")
     r = ANR.install(target)
     if r.get("ok"):
         SETTINGS.set_game_value(appid, "anr_dir", target)
