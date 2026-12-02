@@ -61,7 +61,7 @@ WINDOW_S = 1.0          # frame times are grouped into windows of about a second
 WARMUP_S = 30.0         # the first seconds after the game starts (splash screens, shader loading) are left out
 STALL_FPS = 5.0         # windows below this are loading screens or a paused game that stopped drawing
 PINNED_SHARE = 0.95     # a window within 5% of the session's top FPS sits at the cap (refresh rate or FPS limit)
-PINNED_RUN = 5          # ...for at least this many windows in a row: a menu or pause screen
+PINNED_RUN_S = 10.0     # ...for at least this many seconds in a row: a menu or pause screen
 DIP_RATIO = 0.8         # gameplay stretches are at most 80% of the top FPS ("big dips")
 MIN_GAMEPLAY_S = 30.0   # pinned stretches are only left out when the dips add up to at least this much
 
@@ -89,7 +89,7 @@ def summarize(windows: list[tuple[float, int, float]]) -> dict:
         top = rates[min(len(rates) - 1, int(len(rates) * 0.95))]
         out["top_fps"] = round(top, 1)
         pinned = [f / s >= top * PINNED_SHARE for f, s in rest]
-        # only runs of PINNED_RUN or more pinned windows count as menus, a short peak in gameplay doesn't
+        # only runs of PINNED_RUN_S seconds or more count as menus, a short peak in gameplay doesn't
         menu = [False] * len(rest)
         i = 0
         while i < len(rest):
@@ -97,7 +97,7 @@ def summarize(windows: list[tuple[float, int, float]]) -> dict:
                 j = i
                 while j < len(rest) and pinned[j]:
                     j += 1
-                if j - i >= PINNED_RUN:
+                if sum(sec for _, sec in rest[i:j]) >= PINNED_RUN_S:
                     menu[i:j] = [True] * (j - i)
                 i = j
             else:

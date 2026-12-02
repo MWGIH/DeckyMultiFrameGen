@@ -43,6 +43,11 @@ class SummarizeTests(unittest.TestCase):
         s = fps.summarize(windows([(90, 200), (40, 20), (90, 100)]))
         self.assertFalse(s["menus_left_out"])
 
+    def test_ten_second_menu_left_out(self):
+        s = fps.summarize(windows([(35, 60), (90, 10), (35, 60)]))
+        self.assertTrue(s["menus_left_out"])
+        self.assertEqual(s["menus_s"], 10.0)
+
     def test_short_peaks_in_gameplay_stay(self):
         spec = []
         for _ in range(30):
