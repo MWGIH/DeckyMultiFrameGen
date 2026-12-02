@@ -75,7 +75,7 @@ jobs:
       - name: Deploy
         if: steps.key.outputs.has == 'true'
         working-directory: telemetry
-        run: npx -y firebase-tools@14 deploy --only functions:multifg,firestore:rules --project "$PROJECT" --force --non-interactive
+        run: npx -y firebase-tools@14 deploy --only functions:multifg,firestore:multifg --project "$PROJECT" --force --non-interactive
       - name: Remove the key file
         if: always() && steps.key.outputs.has == 'true'
         run: rm -f "$RUNNER_TEMP/firebase-key.json"
