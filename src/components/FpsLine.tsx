@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Field, PanelSectionRow } from "@decky/ui";
+import { Field, PanelSectionRow, ToggleField } from "@decky/ui";
 import {
   detectIngameFg,
   fpsStatus,
+  setFpsCapture,
   setIngameFg,
   type FpsStatus,
   type FpsSummary,
@@ -94,7 +95,10 @@ export function FpsLine({
 
   let title: string | null = null;
   let about = "";
-  if (running && status.live) {
+  if (!status.capture && !(running && status.live)) {
+    title = last ? `Average output FPS: ${last.avg_fps} (measuring is off)` : null;
+    about = last ? `Last session with ${label(choice)}. ${fgText(last)}${othersText}${device}` : "";
+  } else if (running && status.live) {
     const s = status.live;
     if (status.status === "unavailable") {
       title = "Output FPS: can't be measured here";
@@ -144,6 +148,18 @@ export function FpsLine({
           <Field label={title} description={about} bottomSeparator="none" />
         </PanelSectionRow>
       )}
+      <PanelSectionRow>
+        <ToggleField
+          label="Measure FPS"
+          description="Measures the running game's FPS and reads its frame gen settings. Switch it off to check it doesn't cost performance; results so far are kept."
+          checked={status.capture}
+          onChange={(on) =>
+            setFpsCapture(on, running ? appid : "")
+              .then(() => setReload((n) => n + 1))
+              .catch(() => {})
+          }
+        />
+      </PanelSectionRow>
       <PanelSectionRow>
         <BelowDropdown
           label="Frame gen set in the game"

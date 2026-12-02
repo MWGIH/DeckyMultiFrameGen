@@ -45,5 +45,22 @@ class FgLabelTests(unittest.TestCase):
         self.assertEqual(asyncio.run(main._fg_label("20", "none")), "")
 
 
+
+class CaptureSwitchTests(unittest.TestCase):
+    def test_off_stops_watching(self):
+        plugin = main.Plugin()
+        calls = []
+        with mock.patch.object(main.FPS, "watch", lambda appid, choice: calls.append(appid)):
+            try:
+                self.assertFalse(asyncio.run(plugin.set_fps_capture(False, "30")))
+                asyncio.run(plugin.fps_watch("30"))
+                self.assertTrue(asyncio.run(plugin.set_fps_capture(True, "30")))
+            finally:
+                data = main.SETTINGS.load()
+                data.pop("fps_capture", None)
+                main.SETTINGS.save(data)
+        self.assertEqual(calls, ["", "", "30"])
+
+
 if __name__ == "__main__":
     unittest.main()

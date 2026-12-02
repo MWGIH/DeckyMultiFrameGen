@@ -607,6 +607,7 @@ export type FpsStatus = {
   error: string;
   live: FpsSummary | null;
   saved: Record<string, FpsSummary>; // by Use choice, plus "|<frame gen>"
+  capture: boolean; // the "Measure FPS" switch
   ingame_fg: string;
   ingame_fg_options: string[];
   ingame_detected: IngameDetected | null;
@@ -617,3 +618,4 @@ export const detectIngameFg = callable<[appid: string], IngameDetected>("detect_
 export const fpsWatch = callable<[appid: string], void>("fps_watch");
 export const fpsStatus = callable<[appid: string], FpsStatus>("fps_status");
 export const setIngameFg = callable<[appid: string, value: string], string>("set_ingame_fg");
+export const setFpsCapture = callable<[on: boolean, running_appid: string], boolean>("set_fps_capture");

@@ -55,6 +55,11 @@ def _mako_fg_label(appid: str) -> str:
     return ""
 
 
+def _fps_capture() -> bool:
+    """The "Measure FPS" switch, on by default."""
+    return SETTINGS.load().get("fps_capture", True) is not False
+
+
 _INGAME_SCANS: dict[str, dict] = {}   # appid -> last ingame_fg.scan result, with "at" (monotonic)
 INGAME_RESCAN_S = 120.0
 
@@ -1407,7 +1412,18 @@ class Plugin:
         appid = str(appid or "")
         if appid and not _APPID.fullmatch(appid):
             return
+        if not _fps_capture():
+            appid = ""
         FPS.watch(appid, SETTINGS.game_choice(appid) if appid else "none")
+
+    async def set_fps_capture(self, on: bool, running_appid: str = "") -> bool:
+        """The panel's "Measure FPS" switch (on unless switched off). Off ends the running game's session (what it
+        measured so far is kept) and stops all FPS and frame gen checks."""
+        data = SETTINGS.load()
+        data["fps_capture"] = bool(on)
+        SETTINGS.save(data)
+        await self.fps_watch(running_appid if on else "")
+        return _fps_capture()
 
     async def fps_status(self, appid: str) -> dict:
         appid = _valid_appid(appid)
@@ -1416,13 +1432,17 @@ class Plugin:
             out["live"]["fg"] = await _fg_label(appid, out["live"]["choice"]) or out["live"]["fg"]
         scan = _INGAME_SCANS.get(appid)
         detected = {k: scan[k] for k in ("guess", "hits")} if scan else None
-        return {**out, "ingame_fg": SETTINGS.game_value(appid, "ingame_fg") or "", "ingame_fg_options": INGAME_FG,
+        return {**out, "capture": _fps_capture(), "ingame_fg": SETTINGS.game_value(appid, "ingame_fg") or "", "ingame_fg_options": INGAME_FG,
                 "ingame_detected": detected}
 
     async def detect_ingame_fg(self, appid: str) -> dict:
         """Searches the game's settings files for its own frame generation now (the panel's game, also when it
         isn't running)."""
-        r = await _ingame_detect(_valid_appid(appid), fresh=True)
+        appid = _valid_appid(appid)
+        if not _fps_capture():
+            r = _INGAME_SCANS.get(appid) or {"guess": "", "hits": []}
+            return {"guess": r["guess"], "hits": r["hits"]}
+        r = await _ingame_detect(appid, fresh=True)
         return {"guess": r["guess"], "hits": r["hits"]}
 
     async def set_ingame_fg(self, appid: str, value: str = "") -> str:
