@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
 import { Field, PanelSectionRow } from "@decky/ui";
-import { fpsStatus, setIngameFg, type FpsStatus, type FpsSummary, type GameChoice } from "../api";
+import {
+  detectIngameFg,
+  fpsStatus,
+  setIngameFg,
+  type FpsStatus,
+  type FpsSummary,
+  type GameChoice,
+  type IngameDetected,
+} from "../api";
 import { BelowDropdown } from "./BelowDropdown";
 
 const POLL_MS = 2000;
@@ -58,7 +66,20 @@ export function FpsLine({
       clearInterval(id);
     };
   }, [appid, reload]);
-  useEffect(() => setStatus(null), [appid]);
+  const [detected, setDetected] = useState<IngameDetected | null>(null);
+  useEffect(() => {
+    setStatus(null);
+    setDetected(null);
+    let cancelled = false;
+    detectIngameFg(appid)
+      .then((d) => {
+        if (!cancelled) setDetected(d);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [appid]);
   if (!status) return null;
 
   const device = status.device ? ` · ${status.device}` : "";
@@ -93,7 +114,18 @@ export function FpsLine({
     about = `${othersText.trim()}${device}`;
   }
 
-  const options = [{ data: "", label: "Off or not used" }].concat(
+  const found = status.ingame_detected ?? detected;
+  const shortFile = (f: string) => f.split("/").slice(-2).join("/");
+  const foundText = !found
+    ? "Searching the game's settings files…"
+    : found.hits.length
+      ? `Found in its settings: ${found.hits
+          .slice(0, 3)
+          .map((h) => `${h.key} = ${h.value || "(empty)"} (${shortFile(h.file)})`)
+          .join("; ")}.`
+      : "No frame gen setting found in its settings files.";
+  const autoLabel = `From the game's settings${found?.guess ? `: ${found.guess}` : found ? ": not found" : ""}`;
+  const options = [{ data: "", label: autoLabel }].concat(
     status.ingame_fg_options.map((o) => ({ data: o, label: o })),
   );
   const pickIngame = (value: string) =>
@@ -111,7 +143,7 @@ export function FpsLine({
       <PanelSectionRow>
         <BelowDropdown
           label="Frame gen set in the game"
-          description="The game's own frame generation, as you set it in the game's options. The plugin can't see in-game settings, so this is saved with the FPS result."
+          description={`The game's own frame generation, saved with the FPS result. ${foundText} If that's wrong, pick what you set in the game.`}
           rgOptions={options}
           selectedOption={status.ingame_fg}
           onChange={(o) => pickIngame(String(o.data))}

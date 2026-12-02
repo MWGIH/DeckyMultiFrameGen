@@ -15,7 +15,7 @@ from multifg.anrfg import ANRFG
 from multifg.fsr4injector import FSR4Injector
 from multifg.helixsr import OPTI_RELEASE, HelixSR
 from multifg.opti_job import OptiInstallJob
-from multifg import fsr4lite, fsr4overrides
+from multifg import fsr4lite, fsr4overrides, ingame_fg
 from multifg.fps import FpsMonitor, Store as FpsStore
 from multifg.optiscaler import FSR4_VARIANTS, OPTISCALER_ARCHIVE_ASSET, OptiScaler
 from multifg.settings import Settings
@@ -34,7 +34,7 @@ MAKO = MakoPlugin()  # MAKO Decky's backend (vendored); its methods are exposed 
 FSR4 = FSR4Injector(Path(decky.DECKY_PLUGIN_RUNTIME_DIR), Path(decky.DECKY_PLUGIN_SETTINGS_DIR))
 ANR = ANRFG(Path(decky.DECKY_PLUGIN_RUNTIME_DIR))
 # The game's own frame generation, as the user says it's set in the game (the plugin can't read in-game settings)
-INGAME_FG = ["XeSS FG 2x", "XeSS FG 3x", "XeSS FG 4x", "FSR FG 2x", "DLSS FG 2x", "DLSS FG 3x", "DLSS FG 4x"]
+INGAME_FG = ["Off", "XeSS FG 2x", "XeSS FG 3x", "XeSS FG 4x", "FSR FG 2x", "DLSS FG 2x", "DLSS FG 3x", "DLSS FG 4x"]
 
 
 def _mako_fg_label(appid: str) -> str:
@@ -55,6 +55,39 @@ def _mako_fg_label(appid: str) -> str:
     return ""
 
 
+_INGAME_SCANS: dict[str, dict] = {}   # appid -> last ingame_fg.scan result, with "at" (monotonic)
+INGAME_RESCAN_S = 120.0
+
+
+async def _ingame_detect(appid: str, fresh: bool = False) -> dict:
+    """The game's own frame generation found in its settings files (multifg.ingame_fg). The first scan searches the
+    prefix and game folder; later ones read the files found before, so settings changed in the game show up."""
+    cached = _INGAME_SCANS.get(appid)
+    if cached and not fresh and time.monotonic() - cached["at"] < INGAME_RESCAN_S:
+        return cached
+    game = _game_record(appid)
+    install = game["install_path"] if game and game.get("install_found") else None
+    steamapps = [d for d in (steam_library.steamapps_dir(lib) for lib in steam_library.library_paths(HOME)) if d]
+    known = SETTINGS.game_value(appid, "fg_config_files") or []
+    result = await asyncio.to_thread(ingame_fg.scan, steamapps, appid, install, known)
+    if result["files"] and result["files"] != known:
+        SETTINGS.set_game_value(appid, "fg_config_files", result["files"][:10])
+    result["at"] = time.monotonic()
+    _INGAME_SCANS[appid] = result
+    return result
+
+
+async def _ingame_label(appid: str) -> str:
+    """"in game: XeSS FG 2x": the user's pick in the panel, else what the game's settings files say."""
+    picked = SETTINGS.game_value(appid, "ingame_fg")
+    if picked == "Off":
+        return ""
+    if picked in INGAME_FG:
+        return f"in game: {picked}"
+    found = (await _ingame_detect(appid)).get("guess")
+    return f"in game: {found} (from its settings)" if found and found != "Off" else ""
+
+
 async def _fg_label(appid: str, choice: str) -> str:
     """The frame generation running in the game, for the FPS result: MAKO's from its Renderer, HelixSR's if its
     switch is on, and the in-game one the user set in the panel. "" when none is known."""
@@ -69,9 +102,9 @@ async def _fg_label(appid: str, choice: str) -> str:
         folder = game.get("exe_folder") if game.get("current") == "scaler" else None
         if folder and await asyncio.to_thread(helix_fg.enabled, folder):
             parts.append("HelixSR FG")
-    ingame = SETTINGS.game_value(appid, "ingame_fg")
-    if ingame in INGAME_FG:
-        parts.append(f"in game: {ingame}")
+    ingame = await _ingame_label(appid)
+    if ingame:
+        parts.append(ingame)
     return " + ".join(parts)
 
 
@@ -1381,7 +1414,16 @@ class Plugin:
         out = FPS.game_status(appid)
         if out.get("live") is not None:
             out["live"]["fg"] = await _fg_label(appid, out["live"]["choice"]) or out["live"]["fg"]
-        return {**out, "ingame_fg": SETTINGS.game_value(appid, "ingame_fg") or "", "ingame_fg_options": INGAME_FG}
+        scan = _INGAME_SCANS.get(appid)
+        detected = {k: scan[k] for k in ("guess", "hits")} if scan else None
+        return {**out, "ingame_fg": SETTINGS.game_value(appid, "ingame_fg") or "", "ingame_fg_options": INGAME_FG,
+                "ingame_detected": detected}
+
+    async def detect_ingame_fg(self, appid: str) -> dict:
+        """Searches the game's settings files for its own frame generation now (the panel's game, also when it
+        isn't running)."""
+        r = await _ingame_detect(_valid_appid(appid), fresh=True)
+        return {"guess": r["guess"], "hits": r["hits"]}
 
     async def set_ingame_fg(self, appid: str, value: str = "") -> str:
         """The game's own frame generation as set in the game ("" for off), kept with the FPS results."""
