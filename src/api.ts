@@ -604,7 +604,7 @@ export type FpsSummary = {
 };
 export type FpsStatus = {
   device: string;
-  status: "idle" | "measuring" | "waiting" | "unavailable";
+  status: "idle" | "measuring" | "waiting" | "menu" | "unavailable";
   error: string;
   live: FpsSummary | null;
   saved: Record<string, FpsSummary>; // by Use choice, plus "|<frame gen>"

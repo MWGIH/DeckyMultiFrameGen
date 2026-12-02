@@ -127,10 +127,11 @@ async def _fg_label(appid: str, choice: str) -> str:
     ingame = await _ingame_label(appid)
     if "anrfg" in choice.split("+") and ANR.installed_in(SETTINGS.game_value(appid, "anr_dir")):
         # ANR FG replaces the game's DLSS frame generation, so it only runs while that is on in the game
-        if ingame.startswith("DLSS FG"):
-            ingame = "ANR FG" + ingame[len("DLSS FG"):]
+        game_fg = ingame.removeprefix("in game: ")
+        if game_fg.startswith("DLSS FG"):
+            ingame = "ANR FG" + game_fg[len("DLSS FG"):]
         else:
-            parts.append(f"ANR FG not running (in game: {ingame or 'DLSS FG not seen'})")
+            parts.append(f"ANR FG not running ({ingame or 'DLSS FG not on in the game'})")
             ingame = ""
     if ingame:
         parts.append(ingame)

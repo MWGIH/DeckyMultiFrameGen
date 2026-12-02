@@ -48,6 +48,19 @@ class FgLabelTests(unittest.TestCase):
             main._PLUGIN_FG.pop("20", None)
         self.assertEqual(asyncio.run(main._fg_label("20", "none")), "")
 
+    def test_anr_fg_runs_as_the_games_dlss_fg(self):
+        main.SETTINGS.set_game_value("21", "ingame_fg", "DLSS FG 2x")
+        try:
+            with mock.patch.object(main.ANR, "installed_in", return_value=True):
+                main._PLUGIN_FG.pop("21", None)
+                self.assertEqual(asyncio.run(main._fg_label("21", "anrfg")), "ANR FG 2x")
+                main.SETTINGS.set_game_value("21", "ingame_fg", "Off")
+                self.assertEqual(asyncio.run(main._fg_label("21", "anrfg")),
+                                 "ANR FG not running (DLSS FG not on in the game)")
+        finally:
+            main.SETTINGS.clear_game_value("21", "ingame_fg")
+            main._PLUGIN_FG.pop("21", None)
+
 
 
 class CaptureSwitchTests(unittest.TestCase):
