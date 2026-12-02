@@ -74,6 +74,14 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(sum(f for _, f, _ in s.windows), 100)
         self.assertAlmostEqual(sum(x for _, _, x in s.windows), 2.5)
 
+    def test_sampled_window_stands_for_its_interval(self):
+        s = fps.Session("1", "none", now=0)
+        closed = [s.add(0.025, at=i * 0.025, weight=5) for i in range(40)]
+        self.assertEqual(closed.count(True), 1)
+        _, frames, secs = s.windows[0]
+        self.assertAlmostEqual(frames / secs, 40.0)
+        self.assertAlmostEqual(secs, 5.0)
+
     def test_long_frame_is_its_own_window(self):
         s = fps.Session("1", "none", now=0)
         s.add(0.02, at=1)

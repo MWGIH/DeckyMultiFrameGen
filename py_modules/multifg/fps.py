@@ -140,25 +140,31 @@ class Session:
         """The frame generation the session ran with longest, e.g. "MAKO 2x"; "" for none or not known."""
         return max(self.fg_seconds, key=self.fg_seconds.get) if self.fg_seconds else ""
 
-    def add(self, frametime_s: float, at: float | None = None) -> None:
+    def add(self, frametime_s: float, at: float | None = None, weight: float = 1.0) -> bool:
+        """One frame time. weight: how much real time each sampled window stands for (sampling 1 s every 5 s
+        makes it 5). True when a window was closed."""
         at = time.monotonic() - self.mono_start if at is None else at
         if frametime_s <= 0:
-            return
+            return False
         if frametime_s >= WINDOW_S:
             # one frame took a second or more: a stall (loading), a window of its own
             self._close()
             self.windows.append((at, 1, frametime_s))
-            return
+            return True
+        self._weight = weight
         if self._win_start is None:
             self._win_start = at
         self._frames += 1
         self._secs += frametime_s
         if self._secs >= WINDOW_S:
             self._close()
+            return True
+        return False
 
     def _close(self) -> None:
         if self._frames:
-            self.windows.append((self._win_start or 0.0, self._frames, self._secs))
+            w = getattr(self, "_weight", 1.0)
+            self.windows.append((self._win_start or 0.0, self._frames * w, self._secs * w))
         self._frames, self._secs, self._win_start = 0, 0.0, None
 
     def summary(self) -> dict:
@@ -357,6 +363,9 @@ class GamescopeControl:
 # --- the monitor the plugin runs --------------------------------------------------------------------------------
 
 SAVE_EVERY_S = 60.0
+# FPS is sampled, not read every frame: about a second of frames every SAMPLE_EVERY_S, each sample standing for
+# the time until the next one. Over a session the average is the same, for a fifth of the work.
+SAMPLE_EVERY_S = 5.0
 FG_PROBE_S = 10.0
 
 
@@ -427,7 +436,8 @@ class FpsMonitor:
                     self.status = "waiting"   # nothing on screen from the game (Steam overlay, loading, paused)
                     continue
                 self.status = "measuring"
-                session.add(ft)
+                if session.add(ft, weight=SAMPLE_EVERY_S / WINDOW_S):
+                    await asyncio.sleep(max(0.0, SAMPLE_EVERY_S - WINDOW_S))
                 if time.monotonic() - last_save > SAVE_EVERY_S:
                     # saved as it goes, so a crash or a power-off keeps what was measured
                     self.store.save_session(session.summary(), self.device)
