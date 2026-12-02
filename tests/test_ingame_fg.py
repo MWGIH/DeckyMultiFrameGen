@@ -67,6 +67,19 @@ class ScanTests(unittest.TestCase):
         r = ingame_fg.scan([steamapps], "100", None)
         self.assertEqual((r["guess"], r["hits"]), ("", []))
 
+    def test_supported_keys_not_used(self):
+        steamapps, user = prefix()
+        f = user / "AppData/Local/Hogwarts Legacy/Saved/Config/WindowsNoEditor/GameUserSettings.ini"
+        f.parent.mkdir(parents=True)
+        f.write_text("bIsDLSSFrameGenSupported=True\nFSRFrameGenAvailable=True\n")
+        r = ingame_fg.scan([steamapps], "100", None)
+        self.assertEqual(r["guess"], "")
+        self.assertTrue(all(h["info"] for h in r["hits"]))
+        f.write_text("bIsDLSSFrameGenSupported=True\nFrameGenerationMode=0\n")
+        r = ingame_fg.scan([steamapps], "100", None)
+        self.assertEqual(r["guess"], "Off")
+        self.assertEqual(r["hits"][0]["key"], "FrameGenerationMode")
+
     def test_known_files_read_first(self):
         steamapps, user = prefix()
         a = user / "AppData/Local/a.ini"

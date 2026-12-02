@@ -116,14 +116,18 @@ export function FpsLine({
 
   const found = status.ingame_detected ?? detected;
   const shortFile = (f: string) => f.split("/").slice(-2).join("/");
+  const hitText = (hits: IngameDetected["hits"]) =>
+    hits
+      .slice(0, 4)
+      .map((h) => `${h.key} = ${h.value || "(empty)"} (${shortFile(h.file)})`)
+      .join("; ");
+  const settingHits = found?.hits.filter((h) => !h.info) ?? [];
+  const infoHits = found?.hits.filter((h) => h.info) ?? [];
   const foundText = !found
     ? "Searching the game's settings files…"
-    : found.hits.length
-      ? `Found in its settings: ${found.hits
-          .slice(0, 3)
-          .map((h) => `${h.key} = ${h.value || "(empty)"} (${shortFile(h.file)})`)
-          .join("; ")}.`
-      : "No frame gen setting found in its settings files.";
+    : `${settingHits.length ? `Found in its settings: ${hitText(settingHits)}.` : "No frame gen setting found in its settings files."}${
+        infoHits.length ? ` Not used (they say what the game supports): ${hitText(infoHits)}.` : ""
+      }`;
   const autoLabel = `From the game's settings${found?.guess ? `: ${found.guess}` : found ? ": not found" : ""}`;
   const options = [{ data: "", label: autoLabel }].concat(
     status.ingame_fg_options.map((o) => ({ data: o, label: o })),

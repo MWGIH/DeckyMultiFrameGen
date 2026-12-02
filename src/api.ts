@@ -612,7 +612,7 @@ export type FpsStatus = {
   ingame_detected: IngameDetected | null;
 };
 // The game's own frame gen found in its settings files: a guess ("XeSS FG 2x", "Off", "" for unclear) and the keys
-export type IngameDetected = { guess: string; hits: { file: string; key: string; value: string }[] };
+export type IngameDetected = { guess: string; hits: { file: string; key: string; value: string; info?: boolean }[] };
 export const detectIngameFg = callable<[appid: string], IngameDetected>("detect_ingame_fg");
 export const fpsWatch = callable<[appid: string], void>("fps_watch");
 export const fpsStatus = callable<[appid: string], FpsStatus>("fps_status");

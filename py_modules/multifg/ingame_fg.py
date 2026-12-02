@@ -30,6 +30,9 @@ FG_KEY = re.compile(
     r"fsr3?[\s_.\-]?frame|ffx[\s_.\-]?fg|fidelityfx[\s_.\-]?frame",
     re.I)
 MULT_KEY = re.compile(r"mult|count|factor|ratio|num[\s_.\-]?frames|generated[\s_.\-]?frames", re.I)
+# keys that say what the game or GPU can do, not what is set (e.g. bIsFrameGenSupported, FrameGenAvailable)
+INFO_KEY = re.compile(r"support|availab|capab|allowed|compatib|unlock|default|^b?(is|can|has)[A-Z_]|_?last|"
+                      r"version|warn|notif|prompt|shown|seen|popup|tooltip", re.I)
 ON = {"true", "1", "on", "yes", "enabled", "enable"}
 OFF = {"false", "0", "off", "no", "disabled", "disable", "none", ""}
 
@@ -185,8 +188,14 @@ def _number(v: str) -> float | None:
     return float(m.group(1)) if m else None
 
 
+def is_info(key: str) -> bool:
+    return bool(INFO_KEY.search(key.split(".")[-1].split("/")[-1].split("\\")[-1]))
+
+
 def guess(hits: list[dict]) -> str:
-    """The game's frame generation from the keys found: "XeSS FG 2x", "FG 3x", "Off", or "" when unclear."""
+    """The game's frame generation from the keys found: "XeSS FG 2x", "FG 3x", "Off", or "" when unclear. Keys about
+    what the game supports are left out."""
+    hits = [h for h in hits if not is_info(h["key"])]
     if not hits:
         return ""
     on, off, techs, mult = False, False, [], None
@@ -243,4 +252,8 @@ def scan(steamapps_dirs: list[Path], appid: str, install: str | None, known: lis
             read(p)
     if pfx:
         hits += _registry_hits(pfx, install)
+    # settings first, then the "supported" style keys (shown, but not used for the guess)
+    hits.sort(key=lambda h: is_info(h["key"]))
+    for h in hits:
+        h["info"] = is_info(h["key"])
     return {"hits": hits[:30], "files": files, "guess": guess(hits), "prefix": str(pfx) if pfx else ""}
