@@ -58,7 +58,7 @@ def device_name(root: Path = _DMI) -> str:
 # --- what counts as gameplay ------------------------------------------------------------------------------------
 
 WINDOW_S = 1.0          # frame times are grouped into windows of about a second
-WARMUP_S = 20.0         # the first seconds after the game starts (splash screens, shader loading) are left out
+WARMUP_S = 30.0         # the first seconds after the game starts (splash screens, shader loading) are left out
 STALL_FPS = 5.0         # windows below this are loading screens or a paused game that stopped drawing
 PINNED_SHARE = 0.95     # a window within 5% of the session's top FPS sits at the cap (refresh rate or FPS limit)
 PINNED_RUN = 5          # ...for at least this many windows in a row: a menu or pause screen
