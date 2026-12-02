@@ -58,7 +58,8 @@ jobs:
       - name: Create the multifg Firestore database if it's missing
         if: steps.key.outputs.has == 'true'
         run: |
-          gcloud services enable firestore.googleapis.com --project "$PROJECT"
+          gcloud services enable firestore.googleapis.com --project "$PROJECT" \
+            || echo "::warning::Couldn't enable the Firestore API (it's usually already on in a Firebase project)"
           gcloud firestore databases describe --database=multifg --project "$PROJECT" >/dev/null 2>&1 \
             || gcloud firestore databases create --database=multifg --location=europe-west2 --project "$PROJECT"
       - name: Delete removed installs at purge_at (TTL policy)
