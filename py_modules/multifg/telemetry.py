@@ -3,7 +3,8 @@
 What is sent: a random install ID made on this device, the plugin version, whether it's a test build, the device type
 and the OS version. No games, settings, Steam account or file paths. The user can turn it off in Backends: the plugin
 then tells the server to mark its record as removed (deleted for good 30 days later) and forgets its ID. Uninstalling
-the plugin sends the same removal, with reason "uninstalled".
+the plugin sends the same removal, with reason "uninstalled", but keeps the ID: Decky uninstalls a plugin before it
+installs an update, and the update's ping restores the record.
 
 State lives in the plugin's settings.json: install_count (off only when False), install_id, last_ping_version,
 last_ping (the last body sent, shown by "What gets sent") and install_notice_seen.
@@ -99,8 +100,12 @@ def ping_if_needed(settings, version: str, post=_post) -> bool:
 
 
 def remove(settings, reason: str, post=_post, timeout: float = TIMEOUT_S) -> bool:
-    """Tells the server this install is gone (reason "disabled" or "uninstalled") and forgets the ID here, even when
-    the request fails, so nothing more is sent."""
+    """Tells the server this install is gone (reason "disabled" or "uninstalled").
+
+    "disabled" (the switch turned off) forgets the ID here, even when the request fails, so nothing more is sent.
+    "uninstalled" keeps it: Decky uninstalls a plugin before installing its update (and keeps its settings folder),
+    so the updated plugin's next ping carries the same ID, and the server puts that record back instead of counting a
+    new install. A real uninstall leaves the record removed."""
     data = settings.load()
     install_id = data.get("install_id")
     sent = False
@@ -109,7 +114,8 @@ def remove(settings, reason: str, post=_post, timeout: float = TIMEOUT_S) -> boo
             sent = post("forget", {"install_id": install_id, "reason": reason}, timeout)
         except Exception:
             sent = False
-    for key in ("install_id", "last_ping_version", "last_ping"):
+    keys = ("last_ping_version",) if reason == "uninstalled" else ("install_id", "last_ping_version", "last_ping")
+    for key in keys:
         data.pop(key, None)
     settings.save(data)
     return sent

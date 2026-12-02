@@ -77,6 +77,22 @@ class TelemetryTest(unittest.TestCase):
         self.assertTrue(telemetry.ping_if_needed(self.settings, "1.14.0", post))
         self.assertNotEqual(post.calls[0][1]["install_id"], old)
 
+    def test_uninstall_keeps_id_for_the_update(self):
+        telemetry.ping_if_needed(self.settings, "1.14.0", Recorder())
+        install_id = self.settings.load()["install_id"]
+        forget = Recorder()
+        telemetry.remove(self.settings, "uninstalled", forget)
+        self.assertEqual(forget.calls, [("forget", {"install_id": install_id, "reason": "uninstalled"})])
+        post = Recorder()
+        self.assertTrue(telemetry.ping_if_needed(self.settings, "1.15.0", post))
+        self.assertEqual(post.calls[0][1]["install_id"], install_id)
+
+    def test_reinstall_of_same_version_pings_again(self):
+        telemetry.ping_if_needed(self.settings, "1.14.0", Recorder())
+        telemetry.remove(self.settings, "uninstalled", Recorder())
+        post = Recorder()
+        self.assertTrue(telemetry.ping_if_needed(self.settings, "1.14.0", post))
+
     def test_os_name(self):
         with tempfile.NamedTemporaryFile("w", delete=False) as f:
             f.write('NAME="SteamOS"\nVERSION_ID=3.7.13\nID=steamos\n')

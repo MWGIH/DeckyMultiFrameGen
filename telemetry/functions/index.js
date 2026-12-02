@@ -28,8 +28,22 @@ exports.ping = onRequest(OPTS, async (req, res) => {
       tx.set(ref, { ...fields, first_seen: now, removed: false });
     } else if (!doc.get("removed")) {
       tx.update(ref, fields);
+    } else if (doc.get("reason") === "uninstalled") {
+      // Decky uninstalls a plugin before installing its update (or the user reinstalled it): the same install is back,
+      // so its record is restored and the uninstall it was counted as is taken off again
+      const removedAt = doc.get("removed_at");
+      tx.update(ref, {
+        ...fields,
+        removed: false,
+        removed_at: FieldValue.delete(),
+        reason: FieldValue.delete(),
+        purge_at: FieldValue.delete(),
+      });
+      if (removedAt) {
+        tx.set(db.collection("removals").doc(month(removedAt.toDate())), { uninstalled: FieldValue.increment(-1) }, { merge: true });
+      }
     }
-    // a removed install's ID is forgotten on the device, so a ping for it is stale: left alone
+    // a disabled install's ID is forgotten on the device, so a ping for it is stale: left alone
   });
   res.status(204).end();
 });
