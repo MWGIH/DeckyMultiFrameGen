@@ -100,6 +100,19 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(s.windows[-1], (4, 1, 3.0))
 
 
+class MenuTests(unittest.TestCase):
+    def test_menu_counts_closed_when_the_panel_stops_saying_so(self):
+        m = fps.FpsMonitor(fps.Store(Path(tempfile.mkdtemp()) / "fps.json"), "", None, None)
+        self.assertFalse(m.menu_open)
+        m.menu_open = True
+        self.assertTrue(m.menu_open)
+        m._menu_until -= fps.MENU_LEASE_S + 1   # no word from the panel since
+        self.assertFalse(m.menu_open)
+        m.menu_open = True
+        m.menu_open = False
+        self.assertFalse(m.menu_open)
+
+
 class FgTests(unittest.TestCase):
     def test_longest_frame_gen_kept(self):
         s = fps.Session("1", "mako", now=0)

@@ -78,8 +78,16 @@ function Content() {
   // The panel stays mounted (alwaysRender) while the Quick Access Menu is closed; what polls only runs while it's open
   const visible = useQuickAccessVisible();
   // frame generation pauses while the menu is open, so FPS isn't sampled then
+  // (said again every few seconds while open: the plugin counts it closed once that stops, so a missed "closed"
+  // can't leave FPS unmeasured)
   useEffect(() => {
     fpsMenu(visible).catch(() => {});
+    if (!visible) return;
+    const id = setInterval(() => fpsMenu(true).catch(() => {}), 3000);
+    return () => {
+      clearInterval(id);
+      fpsMenu(false).catch(() => {});
+    };
   }, [visible]);
   const touchRef = useTouchScroll<HTMLDivElement>();
   const [backendsCollapsed, toggleBackends] = useBackendsCollapsed();

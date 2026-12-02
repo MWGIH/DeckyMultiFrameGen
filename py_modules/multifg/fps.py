@@ -377,6 +377,9 @@ SAVE_EVERY_S = 60.0
 # the time until the next one. Over a session the average is the same, for a fifth of the work.
 SAMPLE_EVERY_S = 5.0
 FG_PROBE_S = 30.0   # frame gen checks while the game runs, the first after the warm-up
+# the panel says the Quick Access Menu is open again every few seconds while it is; without that it counts as closed
+# (a "closed" that never arrived, e.g. the panel unmounted first, left FPS unmeasured for the rest of the game)
+MENU_LEASE_S = 8.0
 
 
 class FpsMonitor:
@@ -391,10 +394,18 @@ class FpsMonitor:
             self.uid = None
         self.session: Session | None = None
         self.status = "idle"      # idle | measuring | waiting | menu | unavailable
-        self.menu_open = False    # Steam's Quick Access Menu, from the panel
+        self._menu_until = 0.0    # Steam's Quick Access Menu open until then (monotonic), from the panel
         self.error = ""
         self._task: asyncio.Task | None = None
         self._device: str | None = None
+
+    @property
+    def menu_open(self) -> bool:
+        return time.monotonic() < self._menu_until
+
+    @menu_open.setter
+    def menu_open(self, open: bool) -> None:
+        self._menu_until = time.monotonic() + MENU_LEASE_S if open else 0.0
 
     @property
     def device(self) -> str:
