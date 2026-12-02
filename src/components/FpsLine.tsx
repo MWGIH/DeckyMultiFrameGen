@@ -12,7 +12,7 @@ import {
 } from "../api";
 import { BelowDropdown } from "./BelowDropdown";
 
-const POLL_MS = 2000;
+const POLL_MS = 5000;
 
 function duration(s: number): string {
   if (s < 60) return `${Math.round(s)} s`;

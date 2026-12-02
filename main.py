@@ -65,16 +65,18 @@ INGAME_RESCAN_S = 120.0
 
 
 async def _ingame_detect(appid: str, fresh: bool = False) -> dict:
-    """The game's own frame generation found in its settings files (multifg.ingame_fg). The first scan searches the
-    prefix and game folder; later ones read the files found before, so settings changed in the game show up."""
+    """The game's own frame generation found in its settings files (multifg.ingame_fg). While the game runs only the
+    files found before are read (every INGAME_RESCAN_S, so settings changed in the game show up); the search of the
+    prefix and game folder waits until the game isn't running."""
     cached = _INGAME_SCANS.get(appid)
     if cached and not fresh and time.monotonic() - cached["at"] < INGAME_RESCAN_S:
         return cached
+    running = bool(FPS.session and FPS.session.appid == appid)
     game = _game_record(appid)
     install = game["install_path"] if game and game.get("install_found") else None
     steamapps = [d for d in (steam_library.steamapps_dir(lib) for lib in steam_library.library_paths(HOME)) if d]
     known = SETTINGS.game_value(appid, "fg_config_files") or []
-    result = await asyncio.to_thread(ingame_fg.scan, steamapps, appid, install, known)
+    result = await asyncio.to_thread(ingame_fg.scan, steamapps, appid, install, known, not running)
     if result["files"] and result["files"] != known:
         SETTINGS.set_game_value(appid, "fg_config_files", result["files"][:10])
     result["at"] = time.monotonic()
@@ -1414,7 +1416,11 @@ class Plugin:
             return
         if not _fps_capture():
             appid = ""
+        ended = FPS.session.appid if FPS.session and FPS.session.appid != appid else None
         FPS.watch(appid, SETTINGS.game_choice(appid) if appid else "none")
+        if ended and _fps_capture():
+            # the game closed: now its folders can be searched for its settings files without slowing it
+            asyncio.get_event_loop().create_task(_ingame_detect(ended, fresh=True))
 
     async def set_fps_capture(self, on: bool, running_appid: str = "") -> bool:
         """The panel's "Measure FPS" switch (on unless switched off). Off ends the running game's session (what it
@@ -1427,9 +1433,7 @@ class Plugin:
 
     async def fps_status(self, appid: str) -> dict:
         appid = _valid_appid(appid)
-        out = FPS.game_status(appid)
-        if out.get("live") is not None:
-            out["live"]["fg"] = await _fg_label(appid, out["live"]["choice"]) or out["live"]["fg"]
+        out = FPS.game_status(appid)   # cheap: the panel asks every few seconds while the game runs
         scan = _INGAME_SCANS.get(appid)
         detected = {k: scan[k] for k in ("guess", "hits")} if scan else None
         return {**out, "capture": _fps_capture(), "ingame_fg": SETTINGS.game_value(appid, "ingame_fg") or "", "ingame_fg_options": INGAME_FG,

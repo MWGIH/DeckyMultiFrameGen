@@ -131,6 +131,7 @@ class Session:
         self._secs = 0.0
         self._win_start: float | None = None
         self.fg_seconds: dict[str, float] = {}   # frame generation label -> seconds it was seen
+        self.fg_now = ""                         # the last check's label
 
     def note_fg(self, label: str, secs: float) -> None:
         self.fg_seconds[label] = self.fg_seconds.get(label, 0.0) + secs
@@ -366,7 +367,7 @@ SAVE_EVERY_S = 60.0
 # FPS is sampled, not read every frame: about a second of frames every SAMPLE_EVERY_S, each sample standing for
 # the time until the next one. Over a session the average is the same, for a fifth of the work.
 SAMPLE_EVERY_S = 5.0
-FG_PROBE_S = 10.0
+FG_PROBE_S = 30.0   # frame gen checks while the game runs, the first after the warm-up
 
 
 class FpsMonitor:
@@ -411,9 +412,11 @@ class FpsMonitor:
         self.status = "idle"
 
     async def _probe_fg(self, session: Session) -> None:
+        await asyncio.sleep(WARMUP_S)
         while self.fg_probe:
             try:
                 label = await self.fg_probe(session.appid, session.choice)
+                session.fg_now = label
                 if label:
                     session.note_fg(label, FG_PROBE_S)
             except asyncio.CancelledError:
@@ -461,6 +464,7 @@ class FpsMonitor:
         live = None
         if self.session and self.session.appid == appid:
             live = self.session.summary()
+            live["fg"] = self.session.fg_now or live["fg"]
         saved = self.store.game(appid)
         return {"device": self.device, "status": self.status if live else "idle", "error": self.error,
                 "live": live, "saved": {c: v.get("last") for c, v in saved.items()}}

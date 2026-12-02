@@ -254,9 +254,11 @@ def guess(hits: list[dict]) -> str:
     return ""
 
 
-def scan(steamapps_dirs: list[Path], appid: str, install: str | None, known: list[str] | None = None) -> dict:
-    """{"hits": [{file, key, value}], "files": [...], "guess": str}. known: files found before, read first (and,
-    when they still hold frame generation keys, the only ones read)."""
+def scan(steamapps_dirs: list[Path], appid: str, install: str | None, known: list[str] | None = None,
+         full: bool = True) -> dict:
+    """{"hits": [{file, key, value}], "files": [...], "guess": str}. known: files found before (user.reg when the
+    registry had them), read first; when they still hold frame generation keys, the only ones read. full=False
+    (while the game runs) reads only the known files, so the game isn't slowed by a search of its folders."""
     pfxs = prefix_dirs(steamapps_dirs, appid)
     pfx = pfxs[0] if pfxs else None
     hits: list[dict] = []
@@ -274,13 +276,17 @@ def scan(steamapps_dirs: list[Path], appid: str, install: str | None, known: lis
                 hits.append({"file": str(p), "key": k, "value": v})
 
     for f in known or []:
-        if Path(f).is_file():
-            read(Path(f))
-    if not hits:
+        if Path(f).name == "user.reg" or not Path(f).is_file():
+            continue
+        read(Path(f))
+    if not hits and full:
         for p in _candidate_files(search_roots(pfx, install)):
             read(p)
-    if pfx:
-        hits += _registry_hits(pfx, install)
+    if pfx and (full or str(pfx / "user.reg") in (known or [])):
+        reg = _registry_hits(pfx, install)
+        if reg:
+            files.append(str(pfx / "user.reg"))
+            hits += reg
     # settings first, then the "supported" style keys (shown, but not used for the guess)
     hits.sort(key=lambda h: is_info(h["key"]))
     for h in hits:

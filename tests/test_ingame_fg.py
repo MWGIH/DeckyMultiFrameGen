@@ -94,6 +94,18 @@ class ScanTests(unittest.TestCase):
         f.write_text('FrameGeneration=(Mode=DLSSG,NumFramesInterpolated=3)\n')
         self.assertEqual(ingame_fg.scan([steamapps], "100", None)["guess"], "DLSS FG 4x")
 
+    def test_while_running_only_known_files(self):
+        steamapps, user = prefix()
+        a = user / "AppData/Local/a.ini"
+        a.write_text("FrameGeneration=1\n")
+        self.assertEqual(ingame_fg.scan([steamapps], "100", None, full=False)["hits"], [])
+        reg = steamapps / "compatdata/100/pfx/user.reg"
+        reg.write_text('[Software\\\\Studio\\\\Game] 1\n"FrameGen_h1"=dword:00000000\n')
+        r = ingame_fg.scan([steamapps], "100", None)
+        self.assertIn(str(reg), r["files"])
+        r = ingame_fg.scan([steamapps], "100", None, known=[str(reg)], full=False)
+        self.assertEqual(r["guess"], "Off")
+
     def test_known_files_read_first(self):
         steamapps, user = prefix()
         a = user / "AppData/Local/a.ini"
