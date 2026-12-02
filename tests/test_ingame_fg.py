@@ -80,6 +80,20 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(r["guess"], "Off")
         self.assertEqual(r["hits"][0]["key"], "FrameGenerationMode")
 
+    def test_unreal_struct_hogwarts_legacy(self):
+        steamapps, user = prefix()
+        f = user / "AppData/Local/Hogwarts Legacy/Saved/Config/WindowsNoEditor/GameUserSettings.ini"
+        f.parent.mkdir(parents=True)
+        f.write_text('[/Script/Phoenix.PhoenixGameUserSettings]\n'
+                     'FrameGeneration=(Mode=Off,NumFramesInterpolated=0,LocStr="Off")\n'
+                     '[ConsoleVariables]\nr.ChosenFrameGenProvider=None\n')
+        self.assertEqual(ingame_fg.scan([steamapps], "100", None)["guess"], "Off")
+        f.write_text('FrameGeneration=(Mode=On,NumFramesInterpolated=1,LocStr="Intel XeSS Frame Generation")\n'
+                     'r.ChosenFrameGenProvider=XeFG\n')
+        self.assertEqual(ingame_fg.scan([steamapps], "100", None)["guess"], "XeSS FG 2x")
+        f.write_text('FrameGeneration=(Mode=DLSSG,NumFramesInterpolated=3)\n')
+        self.assertEqual(ingame_fg.scan([steamapps], "100", None)["guess"], "DLSS FG 4x")
+
     def test_known_files_read_first(self):
         steamapps, user = prefix()
         a = user / "AppData/Local/a.ini"

@@ -29,7 +29,7 @@ FG_KEY = re.compile(
     r"dlss[\s_.\-]?mfg|\bmfg\b|multi[\s_.\-]?frame|xefg|xess[\s_.\-]?fg|xess[\s_.\-]?frame|fsr[\s_.\-]?fg|"
     r"fsr3?[\s_.\-]?frame|ffx[\s_.\-]?fg|fidelityfx[\s_.\-]?frame",
     re.I)
-MULT_KEY = re.compile(r"mult|count|factor|ratio|num[\s_.\-]?frames|generated[\s_.\-]?frames", re.I)
+MULT_KEY = re.compile(r"mult|count|factor|num[\s_.\-]?frames|generated[\s_.\-]?frames", re.I)
 # keys that say what the game or GPU can do, not what is set (e.g. bIsFrameGenSupported, FrameGenAvailable)
 INFO_KEY = re.compile(r"support|availab|capab|allowed|compatib|unlock|default|^b?(is|can|has)[A-Z_]|_?last|"
                       r"version|warn|notif|prompt|shown|seen|popup|tooltip", re.I)
@@ -121,6 +121,19 @@ def _walk_json(node, path: str, hits: list):
             _walk_json(v, f"{path}[{i}]", hits)
 
 
+STRUCT_FIELD = re.compile(r'(\w+)\s*=\s*("[^"]*"|[^,()]*)')
+LABEL_FIELD = re.compile(r"loc|str$|name|text|label|desc", re.I)
+
+
+def _expand(key: str, value: str) -> list[tuple[str, str]]:
+    """Unreal's struct values, e.g. FrameGeneration=(Mode=Off,NumFramesInterpolated=0,LocStr="Off") (Hogwarts
+    Legacy), become FrameGeneration.Mode=Off and FrameGeneration.NumFramesInterpolated=0; display strings dropped."""
+    if not value.startswith("("):
+        return [(key, value)]
+    fields = [(f"{key}.{k}", _clean(v)) for k, v in STRUCT_FIELD.findall(value) if not LABEL_FIELD.search(k)]
+    return fields or [(key, value)]
+
+
 def scan_text(text: str, json_file: bool = False) -> list[tuple[str, str]]:
     """(key, value) pairs whose key looks like frame generation."""
     hits: list[tuple[str, str]] = []
@@ -141,7 +154,7 @@ def scan_text(text: str, json_file: bool = False) -> list[tuple[str, str]]:
                 k, v = m.group("k").strip(), _clean(m.group("v"))
                 if FG_KEY.search(k):
                     d = DWORD.match(v)
-                    found.append((k, str(int(d.group(1), 16)) if d else v))
+                    found += _expand(k, str(int(d.group(1), 16)) if d else v)
             if found:
                 hits += found
                 break
@@ -192,37 +205,53 @@ def is_info(key: str) -> bool:
     return bool(INFO_KEY.search(key.split(".")[-1].split("/")[-1].split("\\")[-1]))
 
 
+PROVIDER_KEY = re.compile(r"provider|vendor|backend|tech|method|api|implementation", re.I)
+
+
 def guess(hits: list[dict]) -> str:
     """The game's frame generation from the keys found: "XeSS FG 2x", "FG 3x", "Off", or "" when unclear. Keys about
-    what the game supports are left out."""
+    what the game supports are left out. A provider key (r.ChosenFrameGenProvider, FrameGeneration.Provider) only
+    names the technique; on or off comes from the other keys (a mode, a switch)."""
     hits = [h for h in hits if not is_info(h["key"])]
     if not hits:
         return ""
-    on, off, techs, mult = False, False, [], None
+    on, off, techs, hint_techs, hint_off, mult = False, False, [], [], False, None
     for h in hits:
         k, v = h["key"], h["value"].strip().lower()
-        t = _tech(k)
+        last = re.split(r"[./\\]", k)[-1]
         n = _number(v)
-        if MULT_KEY.search(k) and n is not None and 2 <= n <= 8:
-            mult = int(n)
+        if re.search(r"interpolated|generated", last, re.I) and n is not None:
+            # frames made between two real ones: 1 is 2x, 3 is 4x; 0 says nothing on its own (the mode does)
+            if 1 <= n <= 7:
+                mult = int(n) + 1
             continue
-        if v in ON or (n is not None and n >= 1):
-            on = True
-            if t:
-                techs.append(t)
-        elif v in OFF:
+        if MULT_KEY.search(last) and n is not None:
+            if 2 <= n <= 8:
+                mult = int(n)
+            continue
+        if PROVIDER_KEY.search(last):
+            if v in OFF:
+                hint_off = True
+            elif _tech(v):
+                hint_techs.append(_tech(v))
+            continue
+        if v in OFF:
             off = True
-        elif t and v:   # a named choice, e.g. FrameGeneration=XeSS
-            vt = _tech(v) or t
+        elif v in ON or (n is not None and n >= 1):
             on = True
-            techs.append(vt)
-        elif v and _tech(v):
+            if _tech(k):
+                techs.append(_tech(k))
+        elif v:   # a named choice, e.g. Mode=DLSSG or FrameGeneration=XeSS
             on = True
-            techs.append(_tech(v))
-    if on:
-        tech = max(set(techs), key=techs.count) if techs else ""
+            if _tech(v) or _tech(k):
+                techs.append(_tech(v) or _tech(k))
+    if on and not off:
+        pool = techs or hint_techs
+        tech = max(set(pool), key=pool.count) if pool else ""
         return f"{tech + ' ' if tech else ''}FG {mult or 2}x"
-    return "Off" if off else ""
+    if off or (hint_off and not on):
+        return "Off"
+    return ""
 
 
 def scan(steamapps_dirs: list[Path], appid: str, install: str | None, known: list[str] | None = None) -> dict:
