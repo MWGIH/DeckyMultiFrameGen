@@ -28,7 +28,9 @@ class MakoLabelTests(unittest.TestCase):
                          "MAKO adaptive up to 4x, 90 FPS target")
 
     def test_off_and_other_games(self):
-        self.assertEqual(self.label([{**ctx(multiplier=2), "frame_generation_active": False}]), "MAKO FG off")
+        # paused (the menu is open) still counts as set; switched off in MAKO's settings is off
+        self.assertEqual(self.label([{**ctx(multiplier=2), "frame_generation_active": False}]), "MAKO 2x")
+        self.assertEqual(self.label([ctx(multiplier=2, frame_generation_enabled=False)]), "MAKO FG off")
         self.assertEqual(self.label([ctx(multiplier=2)], belongs=False), "")
 
 
@@ -37,11 +39,13 @@ class FgLabelTests(unittest.TestCase):
         main.SETTINGS.set_game_value("20", "ingame_fg", "XeSS FG 2x")
         try:
             self.assertEqual(asyncio.run(main._fg_label("20", "none")), "in game: XeSS FG 2x")
+            main._PLUGIN_FG.pop("20", None)
             with mock.patch.object(main, "_mako_fg_label", return_value="MAKO 3x"):
                 self.assertEqual(asyncio.run(main._fg_label("20", "optiscaler+mako")),
                                  "MAKO 3x + in game: XeSS FG 2x")
         finally:
             main.SETTINGS.clear_game_value("20", "ingame_fg")
+            main._PLUGIN_FG.pop("20", None)
         self.assertEqual(asyncio.run(main._fg_label("20", "none")), "")
 
 

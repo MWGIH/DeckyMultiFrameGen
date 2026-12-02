@@ -132,6 +132,7 @@ class Session:
         self._win_start: float | None = None
         self.fg_seconds: dict[str, float] = {}   # frame generation label -> seconds it was seen
         self.fg_now = ""                         # the last check's label
+        self.qam_s = 0.0                         # time the Quick Access Menu was open (not measured)
 
     def note_fg(self, label: str, secs: float) -> None:
         self.fg_seconds[label] = self.fg_seconds.get(label, 0.0) + secs
@@ -162,6 +163,10 @@ class Session:
             return True
         return False
 
+    def drop_partial(self) -> None:
+        """Forgets the frames of the window being filled (the menu opened in the middle of it)."""
+        self._frames, self._secs, self._win_start = 0, 0.0, None
+
     def _close(self) -> None:
         if self._frames:
             w = getattr(self, "_weight", 1.0)
@@ -169,7 +174,11 @@ class Session:
         self._frames, self._secs, self._win_start = 0, 0.0, None
 
     def summary(self) -> dict:
-        return {**summarize(self.windows), "appid": self.appid, "choice": self.choice, "fg": self.fg,
+        out = summarize(self.windows)
+        # MAKO and other frame generation pause while Steam's Quick Access Menu is open: that time isn't measured
+        out["qam_s"] = round(self.qam_s, 1)
+        out["ignored_s"] = round(out["ignored_s"] + self.qam_s, 1)
+        return {**out, "appid": self.appid, "choice": self.choice, "fg": self.fg,
                 "started": int(self.started), "length_s": round(time.time() - self.started, 1)}
 
 
@@ -381,7 +390,8 @@ class FpsMonitor:
         except KeyError:
             self.uid = None
         self.session: Session | None = None
-        self.status = "idle"      # idle | measuring | waiting | unavailable
+        self.status = "idle"      # idle | measuring | waiting | menu | unavailable
+        self.menu_open = False    # Steam's Quick Access Menu, from the panel
         self.error = ""
         self._task: asyncio.Task | None = None
         self._device: str | None = None
@@ -433,8 +443,21 @@ class FpsMonitor:
             gc = await GamescopeControl.connect(self.uid)
             self.status = "measuring"
             last_save = time.monotonic()
+            stale = False
             while True:
+                if self.menu_open:
+                    # frame generation (MAKO's at least) stops while the menu is open: not measured
+                    if not stale:
+                        session.drop_partial()
+                    stale = True
+                    self.status = "menu"
+                    await asyncio.sleep(0.5)
+                    session.qam_s += 0.5
+                    continue
                 ft = await gc.frametime(int(session.appid), 2.0)
+                if stale:
+                    stale = False   # the answer to a request sent before the menu opened: a menu frame
+                    continue
                 if ft is None:
                     self.status = "waiting"   # nothing on screen from the game (Steam overlay, loading, paused)
                     continue

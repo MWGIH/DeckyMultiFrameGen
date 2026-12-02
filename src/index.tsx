@@ -8,6 +8,7 @@ import {
 import { addEventListener, definePlugin, removeEventListener, toaster, useQuickAccessVisible } from "@decky/api";
 import { LuGalleryHorizontalEnd } from "react-icons/lu";
 import {
+  fpsMenu,
   getBackends,
   listInstalledGames,
   logError,
@@ -76,6 +77,10 @@ function Content() {
   const selected = useSelectedGame(picked);
   // The panel stays mounted (alwaysRender) while the Quick Access Menu is closed; what polls only runs while it's open
   const visible = useQuickAccessVisible();
+  // frame generation pauses while the menu is open, so FPS isn't sampled then
+  useEffect(() => {
+    fpsMenu(visible).catch(() => {});
+  }, [visible]);
   const touchRef = useTouchScroll<HTMLDivElement>();
   const [backendsCollapsed, toggleBackends] = useBackendsCollapsed();
   const [helix, setHelix] = useHelixStatus();

@@ -28,6 +28,7 @@ function ignoredText(s: FpsSummary): string {
   const why: string[] = [];
   if (s.warmup_s >= 1) why.push("start-up");
   if (s.stalled_s >= 1) why.push("loading or paused");
+  if ((s.qam_s ?? 0) >= 1) why.push("this menu open");
   if (s.menus_s >= 1) why.push(`menus at ${Math.round(s.top_fps ?? 0)} FPS`);
   return `${duration(s.ignored_s)} left out (${why.join(", ")})`;
 }

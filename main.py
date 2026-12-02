@@ -45,7 +45,8 @@ def _mako_fg_label(appid: str) -> str:
         if not service._belongs_to_app(ctx, appid):
             continue
         applied = ctx.get("applied") or {}
-        if not applied.get("frame_generation_enabled") or not ctx.get("frame_generation_active"):
+        # the setting, not whether it's generating right now: MAKO pauses frame generation while the menu is open
+        if not applied.get("frame_generation_enabled"):
             return "MAKO FG off"
         if applied.get("adaptive"):
             target = applied.get("target_fps")
@@ -95,9 +96,12 @@ async def _ingame_label(appid: str) -> str:
     return f"in game: {found} (from its settings)" if found and found != "Off" else ""
 
 
-async def _fg_label(appid: str, choice: str) -> str:
-    """The frame generation running in the game, for the FPS result: MAKO's from its Renderer, HelixSR's if its
-    switch is on, and the in-game one the user set in the panel. "" when none is known."""
+_PLUGIN_FG: dict[str, str] = {}   # appid -> MAKO / HelixSR frame gen label, read when the menu is open
+
+
+async def _plugin_fg_label(appid: str, choice: str) -> str:
+    """MAKO's frame gen from its Renderer and HelixSR's if its switch is on. Both are only changed in the Quick Access
+    Menu, so this is read when the game starts and while the menu is open, not all the time."""
     parts = []
     used = choice.split("+")
     if "mako" in used:
@@ -109,6 +113,17 @@ async def _fg_label(appid: str, choice: str) -> str:
         folder = game.get("exe_folder") if game.get("current") == "scaler" else None
         if folder and await asyncio.to_thread(helix_fg.enabled, folder):
             parts.append("HelixSR FG")
+    _PLUGIN_FG[appid] = " + ".join(parts)
+    return _PLUGIN_FG[appid]
+
+
+async def _fg_label(appid: str, choice: str) -> str:
+    """The frame generation running in the game, for the FPS result: MAKO's and HelixSR's (read once, then while
+    the menu is open), and the game's own (the panel's pick, or its settings files). "" when none is known."""
+    plugin = _PLUGIN_FG.get(appid)
+    if plugin is None:
+        plugin = await _plugin_fg_label(appid, choice)
+    parts = [plugin] if plugin else []
     ingame = await _ingame_label(appid)
     if ingame:
         parts.append(ingame)
@@ -1422,6 +1437,11 @@ class Plugin:
             # the game closed: now its folders can be searched for its settings files without slowing it
             asyncio.get_event_loop().create_task(_ingame_detect(ended, fresh=True))
 
+    async def fps_menu(self, open: bool) -> None:
+        """Steam's Quick Access Menu opened or closed: frame generation pauses while it's open, so FPS isn't
+        sampled then."""
+        FPS.menu_open = bool(open)
+
     async def set_fps_capture(self, on: bool, running_appid: str = "") -> bool:
         """The panel's "Measure FPS" switch (on unless switched off). Off ends the running game's session (what it
         measured so far is kept) and stops all FPS and frame gen checks."""
@@ -1433,7 +1453,13 @@ class Plugin:
 
     async def fps_status(self, appid: str) -> dict:
         appid = _valid_appid(appid)
-        out = FPS.game_status(appid)   # cheap: the panel asks every few seconds while the game runs
+        out = FPS.game_status(appid)   # the panel asks every few seconds, only while the menu is open
+        if out.get("live") is not None and FPS.session:
+            # MAKO / HelixSR settings can only change in the menu, so this is when they're read again
+            await _plugin_fg_label(appid, FPS.session.choice)
+            label = await _fg_label(appid, FPS.session.choice)
+            FPS.session.fg_now = label
+            out["live"]["fg"] = label or out["live"]["fg"]
         scan = _INGAME_SCANS.get(appid)
         detected = {k: scan[k] for k in ("guess", "hits")} if scan else None
         return {**out, "capture": _fps_capture(), "ingame_fg": SETTINGS.game_value(appid, "ingame_fg") or "", "ingame_fg_options": INGAME_FG,

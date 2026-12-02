@@ -596,6 +596,7 @@ export type FpsSummary = {
   warmup_s: number;
   stalled_s: number;
   menus_s: number;
+  qam_s?: number; // Quick Access Menu open (frame generation pauses then)
   top_fps: number | null;
   menus_left_out: boolean;
   started: number;
@@ -615,6 +616,7 @@ export type FpsStatus = {
 // The game's own frame gen found in its settings files: a guess ("XeSS FG 2x", "Off", "" for unclear) and the keys
 export type IngameDetected = { guess: string; hits: { file: string; key: string; value: string; info?: boolean }[] };
 export const detectIngameFg = callable<[appid: string], IngameDetected>("detect_ingame_fg");
+export const fpsMenu = callable<[open: boolean], void>("fps_menu");
 export const fpsWatch = callable<[appid: string], void>("fps_watch");
 export const fpsStatus = callable<[appid: string], FpsStatus>("fps_status");
 export const setIngameFg = callable<[appid: string, value: string], string>("set_ingame_fg");

@@ -87,6 +87,12 @@ class SessionTests(unittest.TestCase):
         self.assertAlmostEqual(frames / secs, 40.0)
         self.assertAlmostEqual(secs, 5.0)
 
+    def test_menu_time_ignored(self):
+        s = fps.Session("1", "mako", now=0)
+        s.qam_s = 12.0
+        self.assertEqual(s.summary()["ignored_s"], 12.0)
+        self.assertEqual(s.summary()["qam_s"], 12.0)
+
     def test_long_frame_is_its_own_window(self):
         s = fps.Session("1", "none", now=0)
         s.add(0.02, at=1)
