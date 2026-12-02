@@ -298,7 +298,7 @@ time) it sends:
 | os | SteamOS 3.7.13 |
 
 It doesn't send your games, settings, Steam account or anything else that identifies you, and your IP address isn't
-stored. Turn it off under Backends > Anonymous install count; What gets sent shows the last ping. Turning it off or
+stored. Turn it off under Backends > Anonymous install count. Turning it off or
 uninstalling the plugin marks this device's record as removed, and the record is permanently deleted 30 days later.
 FPS results stay on your device. The server code is in [telemetry/](telemetry/).
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ButtonItem, ConfirmModal, Field, PanelSection, PanelSectionRow, showModal, ToggleField } from "@decky/ui";
+import { ButtonItem, Field, PanelSection, PanelSectionRow, ToggleField } from "@decky/ui";
 import {
   getInstallCount,
   logError,
@@ -78,34 +78,15 @@ export function InstallCountToggle() {
       setBusy(false);
     }
   };
-  const showSent = () =>
-    showModal(
-      <ConfirmModal
-        strTitle="What gets sent"
-        strDescription={
-          status?.last_ping
-            ? `Sent when MultiFrameGen was installed or last updated:\n\n${JSON.stringify(status.last_ping, null, 1)}`
-            : "Nothing has been sent from this device yet. It's sent once after the plugin is installed or updated, while the install count is on."
-        }
-        bAlertDialog
-      />,
-    );
   return (
-    <>
-      <PanelSectionRow>
-        <ToggleField
-          label="Anonymous install count"
-          description={DESCRIPTION}
-          checked={!!status?.enabled}
-          disabled={!status || busy}
-          onChange={toggle}
-        />
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <ButtonItem layout="below" onClick={showSent}>
-          What gets sent
-        </ButtonItem>
-      </PanelSectionRow>
-    </>
+    <PanelSectionRow>
+      <ToggleField
+        label="Anonymous install count"
+        description={DESCRIPTION}
+        checked={!!status?.enabled}
+        disabled={!status || busy}
+        onChange={toggle}
+      />
+    </PanelSectionRow>
   );
 }
