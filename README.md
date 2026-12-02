@@ -284,6 +284,24 @@ python3 -m unittest discover -s tests
 # MULTIFG_NETWORK_TESTS=1 installs and patches OptiScaler end to end (downloads from upstream, needs 7z)
 ```
 
+## Privacy: anonymous install count
+
+MultiFrameGen lets us know it's installed on this device type. When the plugin is installed or updated (and at no other
+time) it sends:
+
+| Field | Example |
+| --- | --- |
+| install_id | a random ID made on your device |
+| version | 1.15.0 |
+| channel | main or test |
+| device | Steam Deck OLED |
+| os | SteamOS 3.7.13 |
+
+It doesn't send your games, settings, Steam account or anything else that identifies you, and your IP address isn't
+stored. Turn it off under Backends > Anonymous install count; What gets sent shows the last ping. Turning it off or
+uninstalling the plugin marks this device's record as removed, and the record is permanently deleted 30 days later.
+FPS results stay on your device. The server code is in [telemetry/](telemetry/).
+
 ## License
 
 [GPL-3.0-or-later](LICENSE). Upstream license texts are in [licenses/](licenses/).

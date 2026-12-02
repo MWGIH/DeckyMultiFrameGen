@@ -1,0 +1,70 @@
+name: Install count backend
+
+# Deploys telemetry/ (Cloud Functions + Firestore rules, database "multifg") to Firebase project steamstats-b40dd.
+# Needs the FIREBASE_SERVICE_ACCOUNT repository secret (a service account's JSON key); without it the job is skipped.
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["telemetry/**", ".github/workflows/telemetry.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: telemetry-deploy
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+        working-directory: telemetry/functions
+      - run: npm test
+        working-directory: telemetry/functions
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      PROJECT: steamstats-b40dd
+      HAS_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+    steps:
+      - name: Skip without the service account secret
+        if: env.HAS_KEY != 'true'
+        run: echo "::notice::FIREBASE_SERVICE_ACCOUNT isn't set, so nothing was deployed."
+      - uses: actions/checkout@v4
+        if: env.HAS_KEY == 'true'
+      - uses: actions/setup-node@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          node-version: 20
+      - uses: google-github-actions/auth@v2
+        if: env.HAS_KEY == 'true'
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+        if: env.HAS_KEY == 'true'
+      - name: Create the multifg Firestore database if it's missing
+        if: env.HAS_KEY == 'true'
+        run: |
+          gcloud services enable firestore.googleapis.com --project "$PROJECT"
+          gcloud firestore databases describe --database=multifg --project "$PROJECT" >/dev/null 2>&1 \
+            || gcloud firestore databases create --database=multifg --location=europe-west2 --project "$PROJECT"
+      - name: Delete removed installs at purge_at (TTL policy)
+        if: env.HAS_KEY == 'true'
+        run: |
+          gcloud firestore fields ttls update purge_at --collection-group=installs --database=multifg \
+            --enable-ttl --async --project "$PROJECT" --quiet || echo "::warning::TTL policy not changed (it may already be on)"
+      - run: npm ci
+        if: env.HAS_KEY == 'true'
+        working-directory: telemetry/functions
+      # only this codebase's functions and the multifg database's rules: the project's other functions and its
+      # default database are left alone
+      - name: Deploy
+        if: env.HAS_KEY == 'true'
+        working-directory: telemetry
+        run: npx -y firebase-tools@13 deploy --only functions:multifg,firestore:rules --project "$PROJECT" --force --non-interactive

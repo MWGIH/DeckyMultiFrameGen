@@ -19,6 +19,7 @@ import { useSelectedGame } from "./hooks/useSelectedGame";
 import { BackendsHeader, BackendsSection, useBackendsCollapsed } from "./components/BackendsSection";
 import { GameSection } from "./components/GameSection";
 import { DebugSection } from "./components/DebugSection";
+import { InstallCountNotice } from "./components/InstallCount";
 import { useHelixStatus } from "./components/HelixSRSetup";
 import { useOptiStatus } from "./components/OptiScaler";
 import { useFsr4Status } from "./components/FSR4Injector";
@@ -158,6 +159,7 @@ function Content() {
   return (
     // touch-action: none, so a swipe is scrolled once, by useTouchScroll
     <div ref={touchRef} style={{ touchAction: "none" }}>
+      <InstallCountNotice />
       <BackendsHeader
         backends={backends}
         helix={helix}

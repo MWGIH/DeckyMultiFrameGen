@@ -15,7 +15,7 @@ from multifg.anrfg import ANRFG
 from multifg.fsr4injector import FSR4Injector
 from multifg.helixsr import OPTI_RELEASE, HelixSR
 from multifg.opti_job import OptiInstallJob
-from multifg import fsr4lite, fsr4overrides, ingame_fg
+from multifg import fsr4lite, fsr4overrides, ingame_fg, telemetry
 from multifg.fps import FpsMonitor, Store as FpsStore
 from multifg.optiscaler import FSR4_VARIANTS, OPTISCALER_ARCHIVE_ASSET, OptiScaler
 from multifg.settings import Settings
@@ -656,6 +656,22 @@ async def _watch_game_updates() -> None:
     while True:
         await _repatch_updated_games()
         await asyncio.sleep(GAME_UPDATE_POLL_S)
+
+
+INSTALL_PING_DELAY_S = 20
+
+
+async def _install_ping(delay: float = 0) -> None:
+    """The anonymous install count's ping, sent only on a new install or a version change."""
+    try:
+        if delay:
+            await asyncio.sleep(delay)
+        if await asyncio.to_thread(telemetry.ping_if_needed, SETTINGS, decky.DECKY_PLUGIN_VERSION):
+            decky.logger.info("install count: sent")
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        decky.logger.warning(f"install count: {exc}")
 
 
 async def _for_game(appid, work):
@@ -1371,6 +1387,21 @@ class Plugin:
         await asyncio.to_thread(SETTINGS.set_test_builds, bool(on))
         return bool(on)
 
+    # --- anonymous install count ---
+
+    async def get_install_count(self) -> dict:
+        """The install count switch, whether its one-time notice was seen, and the last ping sent."""
+        return await asyncio.to_thread(telemetry.status, SETTINGS)
+
+    async def set_install_count(self, on: bool) -> dict:
+        await asyncio.to_thread(telemetry.set_enabled, SETTINGS, bool(on))
+        if on:
+            asyncio.get_event_loop().create_task(_install_ping())
+        return await asyncio.to_thread(telemetry.status, SETTINGS)
+
+    async def set_install_notice_seen(self) -> None:
+        await asyncio.to_thread(telemetry.set_notice_seen, SETTINGS)
+
     async def get_setup_done(self) -> bool:
         """Whether the first-time install setup was finished or skipped."""
         return await asyncio.to_thread(SETTINGS.setup_done)
@@ -1505,6 +1536,8 @@ class Plugin:
     async def _main(self):
         decky.logger.info("DeckyMultiFrameGen loaded")
         self._update_watch = asyncio.get_event_loop().create_task(_watch_game_updates())
+        # after a short wait, so the network is up when Steam has just started
+        self._install_ping = asyncio.get_event_loop().create_task(_install_ping(INSTALL_PING_DELAY_S))
         try:
             await MAKO._main()
         except Exception:
@@ -1514,12 +1547,22 @@ class Plugin:
         watch = getattr(self, "_update_watch", None)
         if watch:
             watch.cancel()
+        ping = getattr(self, "_install_ping", None)
+        if ping:
+            ping.cancel()
         FPS.stop()
         try:
             await MAKO._unload()
         except Exception:
             decky.logger.exception("MAKO unload")
         decky.logger.info("DeckyMultiFrameGen unloaded")
+
+    async def _uninstall(self):
+        """Decky calls this when the plugin is uninstalled: the install count records the removal (if online)."""
+        try:
+            await asyncio.to_thread(telemetry.remove, SETTINGS, "uninstalled", timeout=3)
+        except Exception:
+            decky.logger.exception("install count removal")
 
 
 async def _mako_install_mako():

@@ -1,0 +1,22 @@
+const test = require("node:test");
+const assert = require("node:assert");
+const validate = require("./validate");
+
+const good = { install_id: "3f1c2a9e-1b2c-4d3e-8f40-0123456789ab", version: "1.15.0", channel: "main", device: "Steam Deck OLED", os: "SteamOS 3.7.13" };
+
+test("accepts a real ping and drops extra fields", () => {
+  assert.deepStrictEqual(validate.ping({ ...good, ip: "1.2.3.4" }), good);
+  assert.ok(validate.ping({ ...good, version: "1.14.16-test.320", channel: "test" }));
+});
+
+test("rejects bad pings", () => {
+  for (const bad of [null, {}, { ...good, install_id: "x" }, { ...good, version: "1.0" }, { ...good, channel: "beta" },
+    { ...good, device: "<script>" }, { ...good, os: "x".repeat(49) }]) {
+    assert.strictEqual(validate.ping(bad), null);
+  }
+});
+
+test("removal reasons", () => {
+  assert.ok(validate.removal({ install_id: good.install_id, reason: "uninstalled" }));
+  assert.strictEqual(validate.removal({ install_id: good.install_id, reason: "other" }), null);
+});

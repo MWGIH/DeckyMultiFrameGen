@@ -621,3 +621,10 @@ export const fpsWatch = callable<[appid: string], void>("fps_watch");
 export const fpsStatus = callable<[appid: string], FpsStatus>("fps_status");
 export const setIngameFg = callable<[appid: string, value: string], string>("set_ingame_fg");
 export const setFpsCapture = callable<[on: boolean, running_appid: string], boolean>("set_fps_capture");
+
+// anonymous install count (py_modules/multifg/telemetry.py)
+export type InstallPing = { install_id: string; version: string; channel: string; device: string; os: string };
+export type InstallCountStatus = { enabled: boolean; notice_seen: boolean; last_ping: InstallPing | null };
+export const getInstallCount = callable<[], InstallCountStatus>("get_install_count");
+export const setInstallCount = callable<[on: boolean], InstallCountStatus>("set_install_count");
+export const setInstallNoticeSeen = callable<[], void>("set_install_notice_seen");

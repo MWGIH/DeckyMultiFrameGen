@@ -1,0 +1,96 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+import support  # noqa: F401  (puts py_modules on the path)
+
+from multifg import telemetry
+from multifg.settings import Settings
+
+
+class Recorder:
+    def __init__(self, ok=True):
+        self.calls = []
+        self.ok = ok
+
+    def __call__(self, path, body, timeout=None):
+        self.calls.append((path, body))
+        if self.ok is None:
+            raise OSError("offline")
+        return self.ok
+
+
+class TelemetryTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.settings = Settings(Path(self.tmp.name) / "settings.json")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_pings_once_per_version(self):
+        post = Recorder()
+        self.assertTrue(telemetry.ping_if_needed(self.settings, "1.14.0", post))
+        self.assertFalse(telemetry.ping_if_needed(self.settings, "1.14.0", post))
+        self.assertTrue(telemetry.ping_if_needed(self.settings, "1.15.0", post))
+        self.assertEqual([c[0] for c in post.calls], ["ping", "ping"])
+        first, second = post.calls[0][1], post.calls[1][1]
+        self.assertEqual(first["install_id"], second["install_id"])
+        self.assertEqual(set(first), {"install_id", "version", "channel", "device", "os"})
+        self.assertEqual(self.settings.load()["last_ping"], second)
+
+    def test_failed_ping_retries_next_time(self):
+        with self.assertRaises(OSError):
+            telemetry.ping_if_needed(self.settings, "1.14.0", Recorder(ok=None))
+        install_id = self.settings.load()["install_id"]
+        post = Recorder()
+        self.assertTrue(telemetry.ping_if_needed(self.settings, "1.14.0", post))
+        self.assertEqual(post.calls[0][1]["install_id"], install_id)
+
+    def test_test_channel(self):
+        post = Recorder()
+        telemetry.ping_if_needed(self.settings, "1.14.16-test.320", post)
+        self.assertEqual(post.calls[0][1]["channel"], "test")
+
+    def test_off_sends_nothing(self):
+        data = self.settings.load()
+        data["install_count"] = False
+        self.settings.save(data)
+        post = Recorder()
+        self.assertFalse(telemetry.ping_if_needed(self.settings, "1.14.0", post))
+        self.assertEqual(post.calls, [])
+
+    def test_remove_forgets_id_even_offline(self):
+        telemetry.ping_if_needed(self.settings, "1.14.0", Recorder())
+        install_id = self.settings.load()["install_id"]
+        post = Recorder(ok=None)
+        self.assertFalse(telemetry.remove(self.settings, "disabled", post))
+        self.assertEqual(post.calls, [("forget", {"install_id": install_id, "reason": "disabled"})])
+        self.assertNotIn("install_id", self.settings.load())
+        self.assertNotIn("last_ping_version", self.settings.load())
+
+    def test_turning_back_on_makes_new_id(self):
+        telemetry.ping_if_needed(self.settings, "1.14.0", Recorder())
+        old = self.settings.load()["install_id"]
+        telemetry.remove(self.settings, "disabled", Recorder())
+        post = Recorder()
+        self.assertTrue(telemetry.ping_if_needed(self.settings, "1.14.0", post))
+        self.assertNotEqual(post.calls[0][1]["install_id"], old)
+
+    def test_os_name(self):
+        with tempfile.NamedTemporaryFile("w", delete=False) as f:
+            f.write('NAME="SteamOS"\nVERSION_ID=3.7.13\nID=steamos\n')
+        try:
+            self.assertEqual(telemetry.os_name(Path(f.name)), "SteamOS 3.7.13")
+        finally:
+            Path(f.name).unlink()
+        self.assertEqual(telemetry.os_name(Path("/nonexistent")), "Other")
+
+    def test_clean_strips_odd_characters(self):
+        self.assertEqual(telemetry._clean('Deck"; drop'), "Deck drop")
+        self.assertEqual(telemetry._clean(""), "Other")
+        self.assertEqual(len(telemetry._clean("x" * 100)), 48)
+
+
+if __name__ == "__main__":
+    unittest.main()
