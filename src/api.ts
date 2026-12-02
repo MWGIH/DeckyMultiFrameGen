@@ -584,3 +584,40 @@ export const anrModelSize = callable<
   [appid: string, size: string],
   { ok: boolean; error?: string; model_size?: string | null }
 >("anr_model_size");
+
+// Average output FPS (frames on screen, generated ones included), kept only in the plugin: see py_modules/multifg/fps.py
+export type FpsSummary = {
+  appid: string;
+  choice: GameChoice;
+  fg: string; // frame generation it ran with, e.g. "MAKO 2x"; "" when none is known
+  avg_fps: number | null;
+  counted_s: number;
+  ignored_s: number;
+  warmup_s: number;
+  stalled_s: number;
+  menus_s: number;
+  qam_s?: number; // Quick Access Menu open (frame generation pauses then)
+  top_fps: number | null;
+  menus_left_out: boolean;
+  started: number;
+  length_s: number;
+};
+export type FpsStatus = {
+  device: string;
+  status: "idle" | "measuring" | "waiting" | "menu" | "unavailable";
+  error: string;
+  live: FpsSummary | null;
+  saved: Record<string, FpsSummary>; // by Use choice, plus "|<frame gen>"
+  capture: boolean; // the "Measure FPS" switch
+  ingame_fg: string;
+  ingame_fg_options: string[];
+  ingame_detected: IngameDetected | null;
+};
+// The game's own frame gen found in its settings files: a guess ("XeSS FG 2x", "Off", "" for unclear) and the keys
+export type IngameDetected = { guess: string; hits: { file: string; key: string; value: string; info?: boolean }[] };
+export const detectIngameFg = callable<[appid: string], IngameDetected>("detect_ingame_fg");
+export const fpsMenu = callable<[open: boolean], void>("fps_menu");
+export const fpsWatch = callable<[appid: string], void>("fps_watch");
+export const fpsStatus = callable<[appid: string], FpsStatus>("fps_status");
+export const setIngameFg = callable<[appid: string, value: string], string>("set_ingame_fg");
+export const setFpsCapture = callable<[on: boolean, running_appid: string], boolean>("set_fps_capture");

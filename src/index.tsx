@@ -5,9 +5,10 @@ import {
   PanelSectionRow,
   staticClasses,
 } from "@decky/ui";
-import { addEventListener, definePlugin, removeEventListener, toaster } from "@decky/api";
+import { addEventListener, definePlugin, removeEventListener, toaster, useQuickAccessVisible } from "@decky/api";
 import { LuGalleryHorizontalEnd } from "react-icons/lu";
 import {
+  fpsMenu,
   getBackends,
   listInstalledGames,
   logError,
@@ -31,6 +32,7 @@ import {
 } from "./api";
 import { Content as MakoContent } from "./mako/components/Content";
 import { startDailyUpdateCheck } from "./dailyUpdateCheck";
+import { startFpsWatch } from "./fpsWatch";
 import { PLUGIN_NAME, reopenAfterUpdate } from "./reopenAfterUpdate";
 import { useTouchScroll } from "./touchScroll";
 
@@ -73,6 +75,20 @@ function Content() {
   const [games, setGames] = useState<GameSummary[]>([]);
   const [picked, setPicked] = useState<string | null>(readPicked);
   const selected = useSelectedGame(picked);
+  // The panel stays mounted (alwaysRender) while the Quick Access Menu is closed; what polls only runs while it's open
+  const visible = useQuickAccessVisible();
+  // frame generation pauses while the menu is open, so FPS isn't sampled then
+  // (said again every few seconds while open: the plugin counts it closed once that stops, so a missed "closed"
+  // can't leave FPS unmeasured)
+  useEffect(() => {
+    fpsMenu(visible).catch(() => {});
+    if (!visible) return;
+    const id = setInterval(() => fpsMenu(true).catch(() => {}), 3000);
+    return () => {
+      clearInterval(id);
+      fpsMenu(false).catch(() => {});
+    };
+  }, [visible]);
   const touchRef = useTouchScroll<HTMLDivElement>();
   const [backendsCollapsed, toggleBackends] = useBackendsCollapsed();
   const [helix, setHelix] = useHelixStatus();
@@ -119,13 +135,16 @@ function Content() {
       .then(setBackends)
       .catch((e) => logError(`get_backends: ${e}`));
   useEffect(() => {
-    refreshBackends();
-    const id = setInterval(refreshBackends, BACKEND_POLL_MS);
     listInstalledGames()
       .then((r) => setGames(r.games))
       .catch((e) => logError(`list_installed_games: ${e}`));
-    return () => clearInterval(id);
   }, []);
+  useEffect(() => {
+    if (!visible) return;
+    refreshBackends();
+    const id = setInterval(refreshBackends, BACKEND_POLL_MS);
+    return () => clearInterval(id);
+  }, [visible]);
 
   const pick = (appid: string) => {
     setPicked(appid);
@@ -166,7 +185,8 @@ function Content() {
         refresh={refreshAll}
       />
       {/* MAKO Decky's own controls (vendored, GPL-3.0) for a MAKO game, with ours to switch view or hide below */}
-      {makoShown && <MakoContent variant={makoFull ? "full" : "light"} />}
+      {/* only while the menu is open: its live status polls MAKO's Renderer every few seconds */}
+      {makoShown && visible && <MakoContent variant={makoFull ? "full" : "light"} />}
       {makoGame && (
         <PanelSection title={makoShown ? undefined : "MAKO"}>
           {makoShown && (
@@ -214,6 +234,7 @@ const onGameRepatched = (name: string) =>
 
 export default definePlugin(() => {
   const stopUpdateCheck = startDailyUpdateCheck();
+  const stopFpsWatch = startFpsWatch();
   const repatched = addEventListener<[string]>(GAME_REPATCHED, onGameRepatched);
   reopenAfterUpdate().catch(() => {});
   return {
@@ -224,6 +245,7 @@ export default definePlugin(() => {
     icon: <LuGalleryHorizontalEnd />,
     onDismount: () => {
       stopUpdateCheck();
+      stopFpsWatch();
       removeEventListener(GAME_REPATCHED, repatched);
     },
   };
