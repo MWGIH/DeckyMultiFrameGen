@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Field, PanelSectionRow, ToggleField } from "@decky/ui";
+import { useQuickAccessVisible } from "@decky/api";
 import {
   detectIngameFg,
   fpsStatus,
@@ -52,7 +53,9 @@ export function FpsLine({
 }) {
   const [status, setStatus] = useState<FpsStatus | null>(null);
   const [reload, setReload] = useState(0);
+  const visible = useQuickAccessVisible();
   useEffect(() => {
+    if (!visible) return;
     let cancelled = false;
     const load = () =>
       fpsStatus(appid)
@@ -66,7 +69,7 @@ export function FpsLine({
       cancelled = true;
       clearInterval(id);
     };
-  }, [appid, reload]);
+  }, [appid, reload, visible]);
   const [detected, setDetected] = useState<IngameDetected | null>(null);
   useEffect(() => {
     setStatus(null);
