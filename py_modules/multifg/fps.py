@@ -64,6 +64,7 @@ PINNED_SHARE = 0.95     # a window within 5% of the session's top FPS sits at th
 PINNED_RUN_S = 10.0     # ...for at least this many seconds in a row: a menu or pause screen
 DIP_RATIO = 0.8         # gameplay stretches are at most 80% of the top FPS ("big dips")
 MIN_GAMEPLAY_S = 30.0   # pinned stretches are only left out when the dips add up to at least this much
+MIN_SEGMENT_S = 60.0    # after a frame gen change, a stretch needs this much counted to be kept
 
 
 def summarize(windows: list[tuple[float, int, float]]) -> dict:
@@ -131,11 +132,20 @@ class Session:
         self._secs = 0.0
         self._win_start: float | None = None
         self.fg_seconds: dict[str, float] = {}   # frame generation label -> seconds it was seen
+        # each time the frame gen check saw a different label: (when, when the old one was last seen, label);
+        # the session is split there, so FPS with and without frame gen (or 2x and 3x) aren't averaged together
+        self.fg_changes: list[tuple[float, float | None, str]] = []
+        self._fg_seen_at: float | None = None
         self.fg_now = ""                         # the last check's label
         self.qam_s = 0.0                         # time the Quick Access Menu was open (not measured)
 
-    def note_fg(self, label: str, secs: float) -> None:
+    def note_fg(self, label: str, secs: float, at: float | None = None) -> None:
+        """A frame gen check's answer ("" for none): label ran for about secs."""
+        at = time.monotonic() - self.mono_start if at is None else at
         self.fg_seconds[label] = self.fg_seconds.get(label, 0.0) + secs
+        if not self.fg_changes or self.fg_changes[-1][2] != label:
+            self.fg_changes.append((at, self._fg_seen_at, label))
+        self._fg_seen_at = at
 
     @property
     def fg(self) -> str:
@@ -173,13 +183,47 @@ class Session:
             self.windows.append((self._win_start or 0.0, self._frames * w, self._secs * w))
         self._frames, self._secs, self._win_start = 0, 0.0, None
 
-    def summary(self) -> dict:
-        out = summarize(self.windows)
+    def _segments(self) -> list[tuple[float, float, str]]:
+        """(start, end, frame gen label) per stretch with one frame gen. A switch is seen up to one check late, so
+        the time between the old label's last check and the new one's first is left out, and each new stretch
+        starts with its own warm-up (WARMUP_S), so the change-over isn't counted."""
+        if len(self.fg_changes) <= 1:
+            return [(0.0, float("inf"), self.fg)]
+        out = []
+        for i, (at, _, label) in enumerate(self.fg_changes):
+            start = 0.0 if i == 0 else at
+            if i + 1 < len(self.fg_changes):
+                nxt_at, last_seen, _ = self.fg_changes[i + 1]
+                end = last_seen if last_seen is not None else nxt_at
+            else:
+                end = float("inf")
+            out.append((start, end, label))
+        return out
+
+    def _summary_of(self, start: float, end: float, label: str, qam_s: float) -> dict:
+        windows = [(w - start, f, sec) for w, f, sec in self.windows if start <= w < end]
+        out = summarize(windows)
         # MAKO and other frame generation pause while Steam's Quick Access Menu is open: that time isn't measured
-        out["qam_s"] = round(self.qam_s, 1)
-        out["ignored_s"] = round(out["ignored_s"] + self.qam_s, 1)
-        return {**out, "appid": self.appid, "choice": self.choice, "fg": self.fg,
-                "started": int(self.started), "length_s": round(time.time() - self.started, 1)}
+        out["qam_s"] = round(qam_s, 1)
+        out["ignored_s"] = round(out["ignored_s"] + qam_s, 1)
+        length = min(end, time.monotonic() - self.mono_start) - start
+        return {**out, "appid": self.appid, "choice": self.choice, "fg": label,
+                "started": int(self.started + start), "length_s": round(max(length, 0.0), 1)}
+
+    def summaries(self) -> list[dict]:
+        """One result per stretch with one frame gen, oldest first. When frame gen changed, stretches with less than
+        MIN_SEGMENT_S counted are dropped (too short to say anything)."""
+        segs = self._segments()
+        out = [self._summary_of(a, b, label, self.qam_s if i == len(segs) - 1 else 0.0)
+               for i, (a, b, label) in enumerate(segs)]
+        if len(out) > 1:
+            out = [o for o in out if o["avg_fps"] is not None and o["counted_s"] >= MIN_SEGMENT_S]
+        return out
+
+    def summary(self) -> dict:
+        """The current stretch (the frame gen running now): what the panel shows while the game runs."""
+        a, b, label = self._segments()[-1]
+        return self._summary_of(a, b, label, self.qam_s)
 
 
 # --- storage (local only) ---------------------------------------------------------------------------------------
@@ -429,15 +473,17 @@ class FpsMonitor:
             self._task = None
         if self.session:
             self.session._close()
-            summary = self.session.summary()
-            self.store.save_session(summary, self.device)
+            results = self.session.summaries()
+            for summary in results:
+                self.store.save_session(summary, self.device)
             self.session = None
-            if self.on_finish and summary.get("avg_fps") is not None:
-                try:
-                    self.on_finish(summary, self.device)
-                except Exception as e:
-                    if self.log:
-                        self.log(f"FPS result hand-off failed: {e}")
+            for summary in results:
+                if self.on_finish and summary.get("avg_fps") is not None:
+                    try:
+                        self.on_finish(summary, self.device)
+                    except Exception as e:
+                        if self.log:
+                            self.log(f"FPS result hand-off failed: {e}")
         self.status = "idle"
 
     async def _probe_fg(self, session: Session) -> None:
@@ -446,8 +492,7 @@ class FpsMonitor:
             try:
                 label = await self.fg_probe(session.appid, session.choice)
                 session.fg_now = label
-                if label:
-                    session.note_fg(label, FG_PROBE_S)
+                session.note_fg(label or "", FG_PROBE_S)   # "" (none) too: switching frame gen off splits the session
             except asyncio.CancelledError:
                 raise
             except Exception as e:
@@ -485,7 +530,8 @@ class FpsMonitor:
                     await asyncio.sleep(max(0.0, SAMPLE_EVERY_S - WINDOW_S))
                 if time.monotonic() - last_save > SAVE_EVERY_S:
                     # saved as it goes, so a crash or a power-off keeps what was measured
-                    self.store.save_session(session.summary(), self.device)
+                    for summary in session.summaries():
+                        self.store.save_session(summary, self.device)
                     last_save = time.monotonic()
         except asyncio.CancelledError:
             raise

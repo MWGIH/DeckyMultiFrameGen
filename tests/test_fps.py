@@ -122,6 +122,46 @@ class FgTests(unittest.TestCase):
         self.assertEqual(fps.Session("1", "none", now=0).summary()["fg"], "")
 
 
+class FgSplitTests(unittest.TestCase):
+    @staticmethod
+    def play(s, start, end, fps_value):
+        for t in range(start, end):
+            s.windows.append((float(t), fps_value, 1.0))
+
+    def test_frame_gen_switch_splits_the_session(self):
+        s = fps.Session("1", "mako", now=0)
+        self.play(s, 0, 600, 40)        # 10 min without frame gen
+        self.play(s, 600, 1200, 80)     # then 10 min with MAKO 2x
+        for t in range(30, 600, 30):
+            s.note_fg("", 30, at=t)
+        for t in range(630, 1200, 30):
+            s.note_fg("MAKO 2x", 30, at=t)
+        out = s.summaries()
+        self.assertEqual([o["fg"] for o in out], ["", "MAKO 2x"])
+        self.assertEqual([o["avg_fps"] for o in out], [40.0, 80.0])
+        # the switch is seen up to one check late, then a warm-up: nothing from 570 s to 660 s is counted
+        self.assertEqual(out[1]["counted_s"], 540.0)
+        self.assertEqual(s.summary()["fg"], "MAKO 2x")
+
+    def test_short_stretch_dropped(self):
+        s = fps.Session("1", "mako", now=0)
+        self.play(s, 0, 600, 40)
+        self.play(s, 600, 650, 80)
+        for t in range(30, 600, 30):
+            s.note_fg("", 30, at=t)
+        s.note_fg("MAKO 2x", 30, at=630)
+        self.assertEqual([o["fg"] for o in s.summaries()], [""])
+
+    def test_no_switch_is_one_result(self):
+        s = fps.Session("1", "mako", now=0)
+        self.play(s, 0, 300, 60)
+        for t in range(30, 300, 30):
+            s.note_fg("MAKO 2x", 30, at=t)
+        out = s.summaries()
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["counted_s"], 270.0)
+
+
 class DeviceTests(unittest.TestCase):
     def dmi(self, **fields):
         d = Path(tempfile.mkdtemp())

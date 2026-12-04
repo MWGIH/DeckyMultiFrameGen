@@ -160,7 +160,7 @@ export function FpsLine({
       about = `The first ${duration(30)} after the game starts and loading screens are left out.${now} ${s.fg ? fgText(s) : "Frame gen is checked after that."}${device}`;
     } else {
       title = `Average output FPS: ${s.avg_fps}`;
-      about = `This session so far: ${duration(s.counted_s)} counted, ${ignoredText(s)}. ${fgText(s)} Counts every frame on screen, generated frames included.${device}`;
+      about = `This session so far (since frame gen last changed): ${duration(s.counted_s)} counted, ${ignoredText(s)}. ${fgText(s)} Counts every frame on screen, generated frames included.${device}`;
     }
   } else if (last) {
     title = `Average output FPS: ${last.avg_fps}`;
