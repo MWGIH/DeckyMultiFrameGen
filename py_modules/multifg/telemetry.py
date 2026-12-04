@@ -77,6 +77,22 @@ def _post(path: str, body: dict, timeout: float = TIMEOUT_S) -> bool:
     return True
 
 
+def _post_json(path: str, body: dict, timeout: float = TIMEOUT_S) -> dict:
+    """Like _post, returning the answer's JSON ({} when it has none)."""
+    result = subprocess.run(
+        ["curl", "-fsS", "-m", str(int(timeout)), "-A", "DeckyMultiFrameGen", "-H", "Content-Type: application/json",
+         "--data-binary", "@-", f"{ENDPOINT}/{path}"],
+        input=json.dumps(body), capture_output=True, text=True, env=_env(), timeout=timeout + 2,
+    )
+    if result.returncode != 0:
+        raise OSError(f"{path}: {(result.stderr or '').strip()[-200:]}")
+    try:
+        out = json.loads(result.stdout or "{}")
+        return out if isinstance(out, dict) else {}
+    except ValueError:
+        return {}
+
+
 def ping_if_needed(settings, version: str, post=_post) -> bool:
     """Sends the ping on a new install or a version change. True if one was sent. Errors are left to the caller,
     which logs them: the next Steam start tries again, because last_ping_version is saved only after a send works."""
@@ -161,6 +177,7 @@ def set_fps_share(settings, on: bool) -> dict:
     if not on:
         data["fps_community"] = False
         data.pop("fps_outbox", None)
+        data.pop("fps_share_key", None)
     settings.save(data)
     return fps_sharing(settings)
 
@@ -191,9 +208,12 @@ def fps_report(summary: dict, device: str, version: str) -> dict | None:
     }
 
 
-def share_fps(settings, summary: dict, device: str, version: str, post=_post) -> int:
+def share_fps(settings, summary: dict, device: str, version: str, post=_post_json) -> int:
     """Sends a finished session's result (and any kept from offline times) when sharing is on. Returns how many
-    were sent; what couldn't be sent stays in fps_outbox for the next time."""
+    were sent; what couldn't be sent stays in fps_outbox for the next time.
+
+    Each send carries the device's sharing key (fps_share_key; the server makes one with the first result). The
+    server doesn't keep it with the results: it only lets this device read community results."""
     if not fps_sharing(settings)["share"]:
         return 0
     data = settings.load()
@@ -201,17 +221,22 @@ def share_fps(settings, summary: dict, device: str, version: str, post=_post) ->
     report = fps_report(summary, device, version) if summary else None
     if report:
         outbox.append(report)
+    key = data.get("fps_share_key")
     sent, left = 0, []
     for item in outbox:
         if left:
             left.append(item)   # offline: keep the rest without trying each
             continue
         try:
-            post("fps", item)
+            answer = post("fps", {**item, "share_key": key} if key else item)
+            key = (answer or {}).get("share_key") if isinstance(answer, dict) else None
+            key = key if isinstance(key, str) and re.fullmatch(r"[0-9a-f]{32}", key) else data.get("fps_share_key")
             sent += 1
         except Exception:
             left.append(item)
     data = settings.load()
+    if key and data.get("fps_share") is True:
+        data["fps_share_key"] = key
     if left:
         data["fps_outbox"] = left[-OUTBOX_MAX:]
     else:
@@ -220,9 +245,10 @@ def share_fps(settings, summary: dict, device: str, version: str, post=_post) ->
     return sent
 
 
-def _get_json(path: str, timeout: float = TIMEOUT_S) -> dict:
+def _get_json(path: str, key: str = "", timeout: float = TIMEOUT_S) -> dict:
     result = subprocess.run(
-        ["curl", "-fsS", "-m", str(int(timeout)), "-A", "DeckyMultiFrameGen", f"{ENDPOINT}/{path}"],
+        ["curl", "-fsS", "-m", str(int(timeout)), "-A", "DeckyMultiFrameGen", "-H", f"X-Share-Key: {key}",
+         f"{ENDPOINT}/{path}"],
         capture_output=True, text=True, env=_env(), timeout=timeout + 2,
     )
     if result.returncode != 0:
@@ -241,13 +267,17 @@ def community(settings, appid: str, device: str, get=_get_json, now=None) -> dic
     state = fps_sharing(settings)
     if not state["community"]:
         return {"results": [], "error": "", "off": True}
+    share_key = settings.load().get("fps_share_key") or ""
+    if not share_key:
+        # the server hands out the key with this device's first shared result
+        return {"results": [], "error": "", "needs_share": True}
     now = time.time() if now is None else now
     key = (appid, _clean(device))
     hit = _community_cache.get(key)
     if hit and now - hit[0] < COMMUNITY_CACHE_S:
         return hit[1]
     try:
-        data = get("community?" + urlencode({"appid": appid, "device": _clean(device)}))
+        data = get("community?" + urlencode({"appid": appid, "device": _clean(device)}), share_key)
         out = {"results": [r for r in data.get("results", []) if isinstance(r, dict)], "error": ""}
         _community_cache[key] = (now, out)
         return out

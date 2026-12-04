@@ -247,7 +247,9 @@ export function FpsLine({
                     .slice(0, 6)
                     .map((r) => `${r.avg} FPS · ${label(r.choice)}${r.fg ? ` (${r.fg})` : ""} · ${r.count} reports`)
                     .join("\n")
-                : community.error
+                : community.needs_share
+                  ? "Community results show after this device shares its first result: play a Steam game for 2 minutes or more, then close it."
+                  : community.error
                   ? `Couldn't load community results (${community.error}).`
                   : "No community results for this game on this device yet (each needs at least 3 reports)."
             }

@@ -306,11 +306,14 @@ FPS results stay on your device unless you turn on **Share FPS results** (under 
 session with at least 2 minutes of gameplay counted, it shares: the Steam game (its app ID), the Use option and frame
 gen setting (for example "OptiScaler + MAKO 2x"), the average FPS, your device type and the plugin version. There's no
 install ID, no Steam account, no settings, and no non-Steam games (their names can be personal), so results can't be
-linked back to you or to each other.
+linked back to you or to each other. Your device also gets a random sharing key with its first result: it's never
+stored with the results and only lets it read community results, and it's deleted when you turn sharing off (or
+after 90 days without a shared result).
 
 **Why it helps:** finding the best upscaler and frame gen combination for a game takes trial and error. With **Show
 community FPS** on (only while you share), you see what others get with the same game and device next to your own
-results, for example "72 FPS (you) · Community: 68 FPS (41 reports)". A result shows once it has 3 reports.
+results, for example "72 FPS (you) · Community: 68 FPS (41 reports)". A result shows once it has 3 reports. The
+community totals can only be read by devices that share and by signed-in users of authorised apps.
 
 The server code is in [telemetry/](telemetry/).
 

@@ -632,7 +632,7 @@ export const setInstallNoticeSeen = callable<[], void>("set_install_notice_seen"
 // FPS sharing and community FPS (py_modules/multifg/telemetry.py), both off unless switched on
 export type FpsSharing = { share: boolean; community: boolean };
 export type CommunityResult = { choice: GameChoice; fg: string; device: string; count: number; avg: number };
-export type CommunityFps = { results: CommunityResult[]; error: string; off?: boolean };
+export type CommunityFps = { results: CommunityResult[]; error: string; off?: boolean; needs_share?: boolean };
 export const getFpsSharing = callable<[], FpsSharing>("get_fps_sharing");
 export const setFpsShare = callable<[on: boolean], FpsSharing>("set_fps_share");
 export const setFpsCommunity = callable<[on: boolean], FpsSharing>("set_fps_community");

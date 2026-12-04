@@ -5,7 +5,10 @@
 //   fps_reports/{auto}     one shared FPS result each (Share FPS results): appid, choice, fg, avg_fps, counted_s, device,
 //                          version, received_at; no install ID
 //   fps_games/{appid}      community totals per game: results[`${choice}|${fg}|${device}`] = {choice, fg, device,
-//                          count, sum, avg}; the only thing the Firestore rules let anyone read (GOS Companion)
+//                          count, sum, avg}; the only thing the Firestore rules let signed-in app users read
+//   fps_sharers/{key}      one per device that shares FPS: just expire_at (TTL, 90 days after its last result).
+//                          The key is never stored with results; it only lets the community function answer
+//                          devices that share their own results.
 // No IP address or anything else about the caller is stored.
 const { onRequest } = require("firebase-functions/v2/https");
 const { initializeApp } = require("firebase-admin/app");
@@ -98,6 +101,11 @@ exports.stats = onRequest({ ...OPTS, invoker: "private" }, async (req, res) => {
 });
 
 const MIN_REPORTS = 3;
+const SHARER_DAYS = 90;
+const KEY = /^[0-9a-f]{32}$/;
+const crypto = require("node:crypto");
+
+const sharerExpiry = () => Timestamp.fromMillis(Date.now() + SHARER_DAYS * 86400000);
 
 exports.fps = onRequest(OPTS, async (req, res) => {
   if (req.method !== "POST") return res.status(405).end();
@@ -106,6 +114,9 @@ exports.fps = onRequest(OPTS, async (req, res) => {
   const now = Timestamp.now();
   const game = db.collection("fps_games").doc(r.appid);
   const key = validate.resultKey(r);
+  // the device's sharing key: kept fresh with each result, a new one when it has none (or an expired one)
+  const given = typeof req.body.share_key === "string" && KEY.test(req.body.share_key) ? req.body.share_key : null;
+  const shareKey = given || crypto.randomBytes(16).toString("hex");
   await db.runTransaction(async (tx) => {
     const doc = await tx.get(game);
     const old = (doc.exists && (doc.get("results") || {})[key]) || { count: 0, sum: 0 };
@@ -118,8 +129,9 @@ exports.fps = onRequest(OPTS, async (req, res) => {
       results: { [key]: { choice: r.choice, fg: r.fg, device: r.device, count, sum, avg: Math.round((sum / count) * 10) / 10 } },
     }, { merge: true });
     tx.create(db.collection("fps_reports").doc(), { ...r, received_at: now });
+    tx.set(db.collection("fps_sharers").doc(shareKey), { expire_at: sharerExpiry() });
   });
-  res.status(204).end();
+  res.json({ share_key: shareKey });
 });
 
 // One game's community results (optionally for one device), only those with at least MIN_REPORTS reports
@@ -127,10 +139,13 @@ exports.community = onRequest(OPTS, async (req, res) => {
   if (req.method !== "GET") return res.status(405).end();
   const q = validate.community(req.query);
   if (!q) return res.status(400).end();
+  // only for devices that share their own results
+  const key = req.get("X-Share-Key") || "";
+  if (!KEY.test(key) || !(await db.collection("fps_sharers").doc(key).get()).exists) return res.status(403).end();
   const doc = await db.collection("fps_games").doc(q.appid).get();
   const results = Object.values((doc.exists && doc.get("results")) || {})
     .filter((r) => r.count >= MIN_REPORTS && (!q.device || r.device === q.device))
     .map(({ choice, fg, device, count, avg }) => ({ choice, fg, device, count, avg }))
     .sort((a, b) => b.avg - a.avg);
-  res.set("Cache-Control", "public, max-age=3600").json({ appid: q.appid, results });
+  res.set("Cache-Control", "private, max-age=3600").json({ appid: q.appid, results });
 });

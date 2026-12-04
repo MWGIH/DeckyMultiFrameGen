@@ -158,8 +158,13 @@ class FpsSharingTest(unittest.TestCase):
         telemetry.set_fps_community(self.settings, True)
         calls = []
 
-        def get(path):
+        data = self.settings.load()
+        data["fps_share_key"] = "0" * 32
+        self.settings.save(data)
+
+        def get(path, key):
             calls.append(path)
+            self.assertEqual(key, "0" * 32)
             return {"results": [{"choice": "mako", "fg": "MAKO 2x", "device": "Steam Deck OLED", "count": 4, "avg": 60}]}
         first = telemetry.community(self.settings, "1091500", "Steam Deck OLED", get, now=1000)
         telemetry.community(self.settings, "1091500", "Steam Deck OLED", get, now=2000)
@@ -167,8 +172,31 @@ class FpsSharingTest(unittest.TestCase):
         self.assertIn("device=Steam+Deck+OLED", calls[0])
         self.assertEqual(first["results"][0]["avg"], 60)
 
+    def test_server_key_kept_and_sent_back(self):
+        telemetry.set_fps_share(self.settings, True)
+        key = "a" * 32
+
+        class Answer(Recorder):
+            def __call__(self, path, body, timeout=None):
+                super().__call__(path, body, timeout)
+                return {"share_key": key}
+        post = Answer()
+        telemetry.share_fps(self.settings, SESSION, "Deck", "1.16.0", post)
+        telemetry.share_fps(self.settings, SESSION, "Deck", "1.16.0", post)
+        self.assertNotIn("share_key", post.calls[0][1])
+        self.assertEqual(post.calls[1][1]["share_key"], key)
+        self.assertEqual(self.settings.load()["fps_share_key"], key)
+        telemetry.set_fps_share(self.settings, False)
+        self.assertNotIn("fps_share_key", self.settings.load())
+
+    def test_community_waits_for_first_shared_result(self):
+        telemetry.set_fps_share(self.settings, True)
+        telemetry.set_fps_community(self.settings, True)
+        out = telemetry.community(self.settings, "1091500", "Deck", lambda p, k: self.fail("asked"))
+        self.assertTrue(out["needs_share"])
+
     def test_community_off_asks_nothing(self):
-        out = telemetry.community(self.settings, "1091500", "Deck", lambda p: self.fail("asked"))
+        out = telemetry.community(self.settings, "1091500", "Deck", lambda p, k: self.fail("asked"))
         self.assertTrue(out["off"])
 
 

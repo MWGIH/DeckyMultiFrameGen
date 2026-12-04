@@ -62,11 +62,13 @@ jobs:
             || echo "::warning::Couldn't enable the Firestore API (it's usually already on in a Firebase project)"
           gcloud firestore databases describe --database=multifg --project "$PROJECT" >/dev/null 2>&1 \
             || gcloud firestore databases create --database=multifg --location=europe-west2 --project "$PROJECT"
-      - name: Delete removed installs at purge_at (TTL policy)
+      - name: TTL policies (removed installs at purge_at, idle sharing keys at expire_at)
         if: steps.key.outputs.has == 'true'
         run: |
           gcloud firestore fields ttls update purge_at --collection-group=installs --database=multifg \
             --enable-ttl --async --project "$PROJECT" --quiet || echo "::warning::TTL policy not changed (it may already be on)"
+          gcloud firestore fields ttls update expire_at --collection-group=fps_sharers --database=multifg \
+            --enable-ttl --async --project "$PROJECT" --quiet || echo "::warning::fps_sharers TTL not changed (it may already be on)"
       - run: npm ci
         if: steps.key.outputs.has == 'true'
         working-directory: telemetry/functions
