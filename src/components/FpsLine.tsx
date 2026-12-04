@@ -3,7 +3,15 @@ import { Field, PanelSectionRow, ToggleField } from "@decky/ui";
 import { useQuickAccessVisible } from "@decky/api";
 import {
   detectIngameFg,
+  fpsCommunity,
   fpsStatus,
+  getFpsSharing,
+  logError,
+  setFpsCommunity,
+  setFpsShare,
+  type CommunityFps,
+  type CommunityResult,
+  type FpsSharing,
   setFpsCapture,
   setIngameFg,
   type FpsStatus,
@@ -35,11 +43,21 @@ function ignoredText(s: FpsSummary): string {
 
 const fgText = (s: FpsSummary) => `Frame gen: ${s.fg || "none known"}.`;
 
+export const SHARE_DESCRIPTION =
+  "Shares the average FPS MultiFrameGen measures in Steam games, with the Use option, frame gen setting and device " +
+  "type. Turn this on to see what others get with the same game and device.";
+
+// a community result for the same Use choice and frame gen as a local one
+const communityFor = (results: CommunityResult[], choice: GameChoice, fg: string) =>
+  results.find((r) => r.choice === choice && (r.fg || "") === (fg || ""));
+const communityText = (r: CommunityResult | undefined) =>
+  r ? ` Community: ${r.avg} FPS (${r.count} reports).` : "";
+
 /**
  * Average output FPS (every frame on screen, generated frames included) under "Currently set": while the game
  * runs, the session so far; afterwards, the last session with the game's current Use choice, with the frame gen it
  * ran with. Below it, the game's own frame gen as set in the game (the plugin can't read in-game settings). Kept in
- * the plugin only, nothing is sent anywhere.
+ * the plugin; only with "Share FPS results" on is a finished session's average shared.
  */
 export function FpsLine({
   appid,
@@ -72,6 +90,26 @@ export function FpsLine({
       clearInterval(id);
     };
   }, [appid, reload, visible]);
+  const [sharing, setSharing] = useState<FpsSharing | null>(null);
+  const [community, setCommunity] = useState<CommunityFps | null>(null);
+  useEffect(() => {
+    getFpsSharing()
+      .then(setSharing)
+      .catch((e) => logError(`get_fps_sharing: ${e}`));
+  }, []);
+  useEffect(() => {
+    setCommunity(null);
+    if (!sharing?.community) return;
+    let cancelled = false;
+    fpsCommunity(appid)
+      .then((c) => {
+        if (!cancelled) setCommunity(c);
+      })
+      .catch((e) => logError(`fps_community: ${e}`));
+    return () => {
+      cancelled = true;
+    };
+  }, [appid, sharing?.community]);
   const [detected, setDetected] = useState<IngameDetected | null>(null);
   useEffect(() => {
     setStatus(null);
@@ -89,6 +127,7 @@ export function FpsLine({
   if (!status) return null;
 
   const device = status.device ? ` · ${status.device}` : "";
+  const communityResults = community?.results ?? [];
   const saved = Object.values(status.saved)
     .filter((s) => s?.avg_fps != null)
     .sort((a, b) => b.started - a.started);
@@ -125,7 +164,7 @@ export function FpsLine({
     }
   } else if (last) {
     title = `Average output FPS: ${last.avg_fps}`;
-    about = `Last session with ${label(choice)}: ${duration(last.counted_s)} counted, ${ignoredText(last)}. ${fgText(last)} Counts every frame on screen, generated frames included.${othersText}${device}`;
+    about = `Last session with ${label(choice)}: ${duration(last.counted_s)} counted, ${ignoredText(last)}. ${fgText(last)}${communityText(communityFor(communityResults, last.choice, last.fg))} Counts every frame on screen, generated frames included.${othersText}${device}`;
   } else if (others.length) {
     title = "Average output FPS: not measured with this option yet";
     about = `${othersText.trim()}${device}`;
@@ -181,7 +220,7 @@ export function FpsLine({
           <PanelSectionRow key={`${s.choice}|${s.fg}`}>
             <Field
               label={`${s.avg_fps} FPS · ${label(s.choice)}${s === last ? " (current)" : ""}`}
-              description={`Frame gen: ${s.fg || "none known"}. ${duration(s.counted_s)} counted, ${ignoredText(s)}. ${when(s.started)}`}
+              description={`Frame gen: ${s.fg || "none known"}.${communityText(communityFor(communityResults, s.choice, s.fg))} ${duration(s.counted_s)} counted, ${ignoredText(s)}. ${when(s.started)}`}
               bottomSeparator="none"
             />
           </PanelSectionRow>
@@ -195,6 +234,54 @@ export function FpsLine({
             setFpsCapture(on, running ? appid : "")
               .then(() => setReload((n) => n + 1))
               .catch(() => {})
+          }
+        />
+      </PanelSectionRow>
+      {sharing?.community && community && (
+        <PanelSectionRow>
+          <Field
+            label={`Community FPS${status.device ? ` on ${status.device}` : ""}`}
+            description={
+              communityResults.length
+                ? communityResults
+                    .slice(0, 6)
+                    .map((r) => `${r.avg} FPS · ${label(r.choice)}${r.fg ? ` (${r.fg})` : ""} · ${r.count} reports`)
+                    .join("\n")
+                : community.error
+                  ? `Couldn't load community results (${community.error}).`
+                  : "No community results for this game on this device yet (each needs at least 3 reports)."
+            }
+            bottomSeparator="none"
+          />
+        </PanelSectionRow>
+      )}
+      <PanelSectionRow>
+        <ToggleField
+          label="Share FPS results"
+          description={SHARE_DESCRIPTION}
+          checked={!!sharing?.share}
+          disabled={!sharing}
+          onChange={(on) =>
+            setFpsShare(on)
+              .then(setSharing)
+              .catch((e) => logError(`set_fps_share: ${e}`))
+          }
+        />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <ToggleField
+          label="Show community FPS"
+          description={
+            sharing?.share
+              ? "Shows the average other players get in this game on the same device type, next to your results."
+              : "Turn on Share FPS results to see community results."
+          }
+          checked={!!sharing?.community}
+          disabled={!sharing?.share}
+          onChange={(on) =>
+            setFpsCommunity(on)
+              .then(setSharing)
+              .catch((e) => logError(`set_fps_community: ${e}`))
           }
         />
       </PanelSectionRow>

@@ -300,7 +300,19 @@ time) it sends:
 It doesn't send your games, settings, Steam account or anything else that identifies you, and your IP address isn't
 stored. Turn it off under Backends > Anonymous install count. Turning it off or
 uninstalling the plugin marks this device's record as removed, and the record is permanently deleted 30 days later.
-FPS results stay on your device. The server code is in [telemetry/](telemetry/).
+### Share FPS results (off unless you turn it on)
+
+FPS results stay on your device unless you turn on **Share FPS results** (under the FPS line). Then, after each game
+session with at least 2 minutes of gameplay counted, it shares: the Steam game (its app ID), the Use option and frame
+gen setting (for example "OptiScaler + MAKO 2x"), the average FPS, your device type and the plugin version. There's no
+install ID, no Steam account, no settings, and no non-Steam games (their names can be personal), so results can't be
+linked back to you or to each other.
+
+**Why it helps:** finding the best upscaler and frame gen combination for a game takes trial and error. With **Show
+community FPS** on (only while you share), you see what others get with the same game and device next to your own
+results, for example "72 FPS (you) · Community: 68 FPS (41 reports)". A result shows once it has 3 reports.
+
+The server code is in [telemetry/](telemetry/).
 
 ## License
 

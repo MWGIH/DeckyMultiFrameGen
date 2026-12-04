@@ -186,8 +186,8 @@ class Session:
 
 class Store:
     """fps.json: {appid: {key: {"last": summary, "device": name}}}, key = Use choice, plus "|<frame gen>" when it
-    was known (e.g. "mako|MAKO 2x"), so each multiplier keeps its own result. Only kept here; nothing is sent
-    anywhere."""
+    was known (e.g. "mako|MAKO 2x"), so each multiplier keeps its own result. Kept here; only with the user's
+    "Share FPS results" switch on is a finished session's average also sent (telemetry.share_fps)."""
 
     def __init__(self, path: Path):
         self.path = path
@@ -392,6 +392,7 @@ class FpsMonitor:
             self.uid = pwd.getpwnam(user).pw_uid if user else None
         except KeyError:
             self.uid = None
+        self.on_finish = None     # (summary, device) -> None, after a session's result is saved (FPS sharing)
         self.session: Session | None = None
         self.status = "idle"      # idle | measuring | waiting | menu | unavailable
         self._menu_until = 0.0    # Steam's Quick Access Menu open until then (monotonic), from the panel
@@ -428,8 +429,15 @@ class FpsMonitor:
             self._task = None
         if self.session:
             self.session._close()
-            self.store.save_session(self.session.summary(), self.device)
+            summary = self.session.summary()
+            self.store.save_session(summary, self.device)
             self.session = None
+            if self.on_finish and summary.get("avg_fps") is not None:
+                try:
+                    self.on_finish(summary, self.device)
+                except Exception as e:
+                    if self.log:
+                        self.log(f"FPS result hand-off failed: {e}")
         self.status = "idle"
 
     async def _probe_fg(self, session: Session) -> None:

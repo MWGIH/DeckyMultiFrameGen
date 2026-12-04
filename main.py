@@ -141,6 +141,24 @@ async def _fg_label(appid: str, choice: str) -> str:
 # average output FPS per game and Use choice, kept only in the settings folder (nothing is sent anywhere)
 FPS = FpsMonitor(FpsStore(Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "fps.json"), decky.DECKY_USER,
                  lambda m: decky.logger.warning(m), _fg_label)
+
+
+async def _share_fps(summary: dict | None, device: str = "") -> None:
+    """Share FPS results (off unless switched on): a finished session's average, plus any kept from offline times."""
+    try:
+        sent = await asyncio.to_thread(telemetry.share_fps, SETTINGS, summary, device, decky.DECKY_PLUGIN_VERSION)
+        if sent:
+            decky.logger.info(f"FPS sharing: sent {sent} result(s)")
+    except Exception as exc:
+        decky.logger.warning(f"FPS sharing: {exc}")
+
+
+def _on_fps_finished(summary: dict, device: str) -> None:
+    if telemetry.fps_sharing(SETTINGS)["share"]:
+        asyncio.get_event_loop().create_task(_share_fps(summary, device))
+
+
+FPS.on_finish = _on_fps_finished
 updates.use_cache_file(Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "github-api-cache.json")
 _APPID = re.compile(r"\d{1,10}")
 
@@ -668,6 +686,8 @@ async def _install_ping(delay: float = 0) -> None:
             await asyncio.sleep(delay)
         if await asyncio.to_thread(telemetry.ping_if_needed, SETTINGS, decky.DECKY_PLUGIN_VERSION):
             decky.logger.info("install count: sent")
+        if delay:
+            await _share_fps(None)   # FPS results kept while offline, if sharing is on
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -1401,6 +1421,22 @@ class Plugin:
 
     async def set_install_notice_seen(self) -> None:
         await asyncio.to_thread(telemetry.set_notice_seen, SETTINGS)
+
+    # --- FPS sharing and community FPS (both off unless switched on) ---
+
+    async def get_fps_sharing(self) -> dict:
+        return await asyncio.to_thread(telemetry.fps_sharing, SETTINGS)
+
+    async def set_fps_share(self, on: bool) -> dict:
+        return await asyncio.to_thread(telemetry.set_fps_share, SETTINGS, bool(on))
+
+    async def set_fps_community(self, on: bool) -> dict:
+        return await asyncio.to_thread(telemetry.set_fps_community, SETTINGS, bool(on))
+
+    async def fps_community(self, appid: str) -> dict:
+        """Other players' average FPS for this game on this device type (only for people who share their own)."""
+        appid = _valid_appid(appid)
+        return await asyncio.to_thread(telemetry.community, SETTINGS, appid, FPS.device)
 
     async def get_setup_done(self) -> bool:
         """Whether the first-time install setup was finished or skipped."""

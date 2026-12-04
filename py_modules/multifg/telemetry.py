@@ -140,6 +140,121 @@ def status(settings) -> dict:
     }
 
 
+# --- FPS sharing (off unless the user turns it on) ---------------------------------------------------------------
+
+MIN_SHARE_S = 120          # a session needs this much counted gameplay to be shared
+OUTBOX_MAX = 50            # results kept to send later when offline
+COMMUNITY_CACHE_S = 86400
+_FG_SAFE = re.compile(r"[^\w .()+:-]")
+
+
+def fps_sharing(settings) -> dict:
+    data = settings.load()
+    share = data.get("fps_share") is True
+    return {"share": share, "community": share and data.get("fps_community") is True}
+
+
+def set_fps_share(settings, on: bool) -> dict:
+    """Turning sharing off also turns community FPS off (it's only for people who share) and drops unsent results."""
+    data = settings.load()
+    data["fps_share"] = bool(on)
+    if not on:
+        data["fps_community"] = False
+        data.pop("fps_outbox", None)
+    settings.save(data)
+    return fps_sharing(settings)
+
+
+def set_fps_community(settings, on: bool) -> dict:
+    data = settings.load()
+    data["fps_community"] = bool(on) and data.get("fps_share") is True
+    settings.save(data)
+    return fps_sharing(settings)
+
+
+def fps_report(summary: dict, device: str, version: str) -> dict | None:
+    """What one finished session shares, or None when it isn't shared: a non-Steam game (app ID 2^31 and up, its
+    name could be personal), or too little gameplay counted."""
+    appid = str(summary.get("appid") or "")
+    if not appid.isdigit() or not 0 < int(appid) < 2 ** 31:
+        return None
+    if summary.get("avg_fps") is None or (summary.get("counted_s") or 0) < MIN_SHARE_S:
+        return None
+    return {
+        "appid": appid,
+        "choice": summary.get("choice") or "none",
+        "fg": _FG_SAFE.sub("", summary.get("fg") or "").strip()[:48],
+        "avg_fps": round(float(summary["avg_fps"]), 1),
+        "counted_s": round(float(summary["counted_s"])),
+        "device": _clean(device),
+        "version": version,
+    }
+
+
+def share_fps(settings, summary: dict, device: str, version: str, post=_post) -> int:
+    """Sends a finished session's result (and any kept from offline times) when sharing is on. Returns how many
+    were sent; what couldn't be sent stays in fps_outbox for the next time."""
+    if not fps_sharing(settings)["share"]:
+        return 0
+    data = settings.load()
+    outbox = list(data.get("fps_outbox") or [])
+    report = fps_report(summary, device, version) if summary else None
+    if report:
+        outbox.append(report)
+    sent, left = 0, []
+    for item in outbox:
+        if left:
+            left.append(item)   # offline: keep the rest without trying each
+            continue
+        try:
+            post("fps", item)
+            sent += 1
+        except Exception:
+            left.append(item)
+    data = settings.load()
+    if left:
+        data["fps_outbox"] = left[-OUTBOX_MAX:]
+    else:
+        data.pop("fps_outbox", None)
+    settings.save(data)
+    return sent
+
+
+def _get_json(path: str, timeout: float = TIMEOUT_S) -> dict:
+    result = subprocess.run(
+        ["curl", "-fsS", "-m", str(int(timeout)), "-A", "DeckyMultiFrameGen", f"{ENDPOINT}/{path}"],
+        capture_output=True, text=True, env=_env(), timeout=timeout + 2,
+    )
+    if result.returncode != 0:
+        raise OSError(f"{path.split('?')[0]}: {(result.stderr or '').strip()[-200:]}")
+    return json.loads(result.stdout)
+
+
+_community_cache: dict = {}
+
+
+def community(settings, appid: str, device: str, get=_get_json, now=None) -> dict:
+    """Other players' averages for one game on this device type, only while sharing and Show community FPS are both
+    on. Cached for a day. {"results": [{choice, fg, device, count, avg}], "error": ""}"""
+    import time
+    from urllib.parse import urlencode
+    state = fps_sharing(settings)
+    if not state["community"]:
+        return {"results": [], "error": "", "off": True}
+    now = time.time() if now is None else now
+    key = (appid, _clean(device))
+    hit = _community_cache.get(key)
+    if hit and now - hit[0] < COMMUNITY_CACHE_S:
+        return hit[1]
+    try:
+        data = get("community?" + urlencode({"appid": appid, "device": _clean(device)}))
+        out = {"results": [r for r in data.get("results", []) if isinstance(r, dict)], "error": ""}
+        _community_cache[key] = (now, out)
+        return out
+    except Exception as e:
+        return {"results": hit[1]["results"] if hit else [], "error": str(e)}
+
+
 def set_notice_seen(settings) -> None:
     data = settings.load()
     data["install_notice_seen"] = True

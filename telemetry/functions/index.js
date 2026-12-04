@@ -2,6 +2,10 @@
 //   installs/{install_id}  one record per install: version, channel, device, os, first_seen, updated_at, removed,
 //                          and once removed: removed_at, reason, purge_at (a TTL policy deletes it at purge_at)
 //   removals/{YYYY-MM}     disabled / uninstalled counts, no IDs, kept after the records are purged
+//   fps_reports/{auto}     one shared FPS result each (Share FPS results): appid, choice, fg, avg_fps, counted_s, device,
+//                          version, received_at; no install ID
+//   fps_games/{appid}      community totals per game: results[`${choice}|${fg}|${device}`] = {choice, fg, device,
+//                          count, sum, avg}; the only thing the Firestore rules let anyone read (GOS Companion)
 // No IP address or anything else about the caller is stored.
 const { onRequest } = require("firebase-functions/v2/https");
 const { initializeApp } = require("firebase-admin/app");
@@ -91,4 +95,42 @@ exports.stats = onRequest({ ...OPTS, invoker: "private" }, async (req, res) => {
   });
   (await db.collection("removals").get()).forEach((doc) => (out.removals[doc.id] = doc.data()));
   res.set("Cache-Control", "private, no-store").json(out);
+});
+
+const MIN_REPORTS = 3;
+
+exports.fps = onRequest(OPTS, async (req, res) => {
+  if (req.method !== "POST") return res.status(405).end();
+  const r = validate.fps(req.body);
+  if (!r) return res.status(400).end();
+  const now = Timestamp.now();
+  const game = db.collection("fps_games").doc(r.appid);
+  const key = validate.resultKey(r);
+  await db.runTransaction(async (tx) => {
+    const doc = await tx.get(game);
+    const old = (doc.exists && (doc.get("results") || {})[key]) || { count: 0, sum: 0 };
+    const count = old.count + 1;
+    const sum = Math.round((old.sum + r.avg_fps) * 10) / 10;
+    // set with merge takes the nested key as it is (choices hold "+" and frame gen labels spaces)
+    tx.set(game, {
+      appid: r.appid,
+      updated_at: now,
+      results: { [key]: { choice: r.choice, fg: r.fg, device: r.device, count, sum, avg: Math.round((sum / count) * 10) / 10 } },
+    }, { merge: true });
+    tx.create(db.collection("fps_reports").doc(), { ...r, received_at: now });
+  });
+  res.status(204).end();
+});
+
+// One game's community results (optionally for one device), only those with at least MIN_REPORTS reports
+exports.community = onRequest(OPTS, async (req, res) => {
+  if (req.method !== "GET") return res.status(405).end();
+  const q = validate.community(req.query);
+  if (!q) return res.status(400).end();
+  const doc = await db.collection("fps_games").doc(q.appid).get();
+  const results = Object.values((doc.exists && doc.get("results")) || {})
+    .filter((r) => r.count >= MIN_REPORTS && (!q.device || r.device === q.device))
+    .map(({ choice, fg, device, count, avg }) => ({ choice, fg, device, count, avg }))
+    .sort((a, b) => b.avg - a.avg);
+  res.set("Cache-Control", "public, max-age=3600").json({ appid: q.appid, results });
 });

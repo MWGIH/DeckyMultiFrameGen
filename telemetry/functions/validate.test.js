@@ -20,3 +20,24 @@ test("removal reasons", () => {
   assert.ok(validate.removal({ install_id: good.install_id, reason: "uninstalled" }));
   assert.strictEqual(validate.removal({ install_id: good.install_id, reason: "other" }), null);
 });
+
+const fpsGood = { appid: "1091500", choice: "optiscaler+mako", fg: "MAKO 2x", avg_fps: 72.04, counted_s: 600.4, device: "Steam Deck OLED", version: "1.16.0" };
+
+test("accepts an FPS result and rounds it", () => {
+  assert.deepStrictEqual(validate.fps({ ...fpsGood, install_id: "x" }), { ...fpsGood, avg_fps: 72, counted_s: 600 });
+  assert.ok(validate.fps({ ...fpsGood, fg: "", choice: "none" }));
+  assert.ok(validate.fps({ ...fpsGood, fg: "ANR FG 2x" }));
+});
+
+test("rejects bad FPS results", () => {
+  for (const bad of [{ ...fpsGood, appid: "3000000000" }, { ...fpsGood, appid: "abc" }, { ...fpsGood, choice: "dlss" },
+    { ...fpsGood, avg_fps: 0 }, { ...fpsGood, avg_fps: 5000 }, { ...fpsGood, counted_s: 10 }, { ...fpsGood, fg: "<x>" }]) {
+    assert.strictEqual(validate.fps(bad), null);
+  }
+});
+
+test("community query", () => {
+  assert.deepStrictEqual(validate.community({ appid: "1091500", device: "Steam Deck OLED" }), { appid: "1091500", device: "Steam Deck OLED" });
+  assert.strictEqual(validate.community({ appid: "x" }), null);
+  assert.strictEqual(validate.resultKey(fpsGood), "optiscaler+mako|MAKO 2x|Steam Deck OLED");
+});

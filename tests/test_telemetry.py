@@ -108,5 +108,69 @@ class TelemetryTest(unittest.TestCase):
         self.assertEqual(len(telemetry._clean("x" * 100)), 48)
 
 
+SESSION = {"appid": "1091500", "choice": "optiscaler+mako", "fg": "MAKO 2x", "avg_fps": 72.04, "counted_s": 600.4}
+
+
+class FpsSharingTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.settings = Settings(Path(self.tmp.name) / "settings.json")
+        telemetry._community_cache.clear()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_off_by_default_sends_nothing(self):
+        post = Recorder()
+        self.assertEqual(telemetry.fps_sharing(self.settings), {"share": False, "community": False})
+        self.assertEqual(telemetry.share_fps(self.settings, SESSION, "Steam Deck OLED", "1.16.0", post), 0)
+        self.assertEqual(post.calls, [])
+
+    def test_shares_a_finished_session(self):
+        telemetry.set_fps_share(self.settings, True)
+        post = Recorder()
+        self.assertEqual(telemetry.share_fps(self.settings, SESSION, "Steam Deck OLED", "1.16.0", post), 1)
+        self.assertEqual(post.calls, [("fps", {"appid": "1091500", "choice": "optiscaler+mako", "fg": "MAKO 2x",
+                                               "avg_fps": 72.0, "counted_s": 600, "device": "Steam Deck OLED",
+                                               "version": "1.16.0"})])
+
+    def test_skips_non_steam_and_short_sessions(self):
+        self.assertIsNone(telemetry.fps_report({**SESSION, "appid": "3000000000"}, "Deck", "1.16.0"))
+        self.assertIsNone(telemetry.fps_report({**SESSION, "counted_s": 30}, "Deck", "1.16.0"))
+        self.assertIsNone(telemetry.fps_report({**SESSION, "avg_fps": None}, "Deck", "1.16.0"))
+
+    def test_offline_results_kept_and_sent_later(self):
+        telemetry.set_fps_share(self.settings, True)
+        self.assertEqual(telemetry.share_fps(self.settings, SESSION, "Deck", "1.16.0", Recorder(ok=None)), 0)
+        self.assertEqual(len(self.settings.load()["fps_outbox"]), 1)
+        post = Recorder()
+        self.assertEqual(telemetry.share_fps(self.settings, None, "", "1.16.0", post), 1)
+        self.assertNotIn("fps_outbox", self.settings.load())
+
+    def test_community_needs_sharing(self):
+        self.assertFalse(telemetry.set_fps_community(self.settings, True)["community"])
+        telemetry.set_fps_share(self.settings, True)
+        self.assertTrue(telemetry.set_fps_community(self.settings, True)["community"])
+        self.assertFalse(telemetry.set_fps_share(self.settings, False)["community"])
+
+    def test_community_results_cached(self):
+        telemetry.set_fps_share(self.settings, True)
+        telemetry.set_fps_community(self.settings, True)
+        calls = []
+
+        def get(path):
+            calls.append(path)
+            return {"results": [{"choice": "mako", "fg": "MAKO 2x", "device": "Steam Deck OLED", "count": 4, "avg": 60}]}
+        first = telemetry.community(self.settings, "1091500", "Steam Deck OLED", get, now=1000)
+        telemetry.community(self.settings, "1091500", "Steam Deck OLED", get, now=2000)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("device=Steam+Deck+OLED", calls[0])
+        self.assertEqual(first["results"][0]["avg"], 60)
+
+    def test_community_off_asks_nothing(self):
+        out = telemetry.community(self.settings, "1091500", "Deck", lambda p: self.fail("asked"))
+        self.assertTrue(out["off"])
+
+
 if __name__ == "__main__":
     unittest.main()
