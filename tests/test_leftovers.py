@@ -48,6 +48,19 @@ class SweepTests(unittest.TestCase):
         self.assertEqual(leftovers.sweep(self.d, self.fgmod), ["HelixSR removed"])
         self.assertTrue((self.d / "amd_fidelityfx_dx12.dll").is_file())
 
+    def test_left_optiscaler_folder_goes(self):
+        # HelixSR Scaler's OptiScaler folder left in Hogwarts Legacy made ANR FG's installer refuse
+        (self.d / "OptiScaler").mkdir()
+        (self.d / "OptiScaler" / "something.dll").write_bytes(b"x")
+        self.assertIn("OptiScaler folder removed", leftovers.sweep(self.d, self.fgmod))
+        self.assertFalse((self.d / "OptiScaler").exists())
+
+    def test_anr_optiscaler_folder_stays(self):
+        (self.d / "OptiScaler").mkdir()
+        (self.d / "OptiScaler" / "nr_fg_install.json").write_text("{}")
+        self.assertEqual(leftovers.sweep(self.d, self.fgmod), [])
+        self.assertTrue((self.d / "OptiScaler" / "nr_fg_install.json").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

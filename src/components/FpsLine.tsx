@@ -1,0 +1,320 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { Field, PanelSectionRow, ToggleField } from "@decky/ui";
+import { useQuickAccessVisible } from "@decky/api";
+import {
+  detectIngameFg,
+  fpsCommunity,
+  fpsStatus,
+  getFpsSharing,
+  logError,
+  setFpsCommunity,
+  setFpsShare,
+  type CommunityFps,
+  type CommunityResult,
+  type FpsSharing,
+  setFpsCapture,
+  setIngameFg,
+  type FpsStatus,
+  type FpsSummary,
+  type GameChoice,
+  type IngameDetected,
+} from "../api";
+import { BelowDropdown } from "./BelowDropdown";
+import { InfoField } from "./InfoField";
+
+const POLL_MS = 5000;
+
+function duration(s: number): string {
+  if (s < 60) return `${Math.round(s)} s`;
+  const min = Math.round(s / 60);
+  if (min < 60) return `${min} min`;
+  return `${Math.floor(min / 60)} h ${min % 60} min`;
+}
+
+// What was left out of the average and why, e.g. "3 min left out (start-up, menus at 90 FPS)"
+function ignoredText(s: FpsSummary): string {
+  if (s.ignored_s < 1) return "nothing left out";
+  const why: string[] = [];
+  if (s.warmup_s >= 1) why.push("start-up");
+  if (s.stalled_s >= 1) why.push("loading or paused");
+  if ((s.qam_s ?? 0) >= 1) why.push("this menu open");
+  if (s.menus_s >= 1) why.push(`menus at ${Math.round(s.top_fps ?? 0)} FPS`);
+  return `${duration(s.ignored_s)} left out (${why.join(", ")})`;
+}
+
+const fgText = (s: FpsSummary) => `Frame gen: ${s.fg || "none known"}.`;
+
+export const SHARE_DESCRIPTION =
+  "Shares the average FPS MultiFrameGen measures in Steam games, with the Use option, frame gen setting and device " +
+  "type. Turn this on to see what others get with the same game and device.";
+
+// a community result for the same Use choice and frame gen as a local one
+const communityFor = (results: CommunityResult[], choice: GameChoice, fg: string) =>
+  results.find((r) => r.choice === choice && (r.fg || "") === (fg || ""));
+const communityText = (r: CommunityResult | undefined) =>
+  r ? ` Community: ${r.avg} FPS (${r.count} reports).` : "";
+
+const MEASURE_INFO =
+  "Measures the running game's FPS and reads its frame gen settings. Switch it off to check it doesn't cost " +
+  "performance; results so far are kept.";
+const COMMUNITY_INFO = "Shows the average other players get in this game on the same device type, next to your results.";
+
+/**
+ * Average output FPS (every frame on screen, generated frames included) under "Currently set", with its details
+ * behind an ⓘ button. `children` (the Use button) goes under it; Compare results, the community list, the FPS
+ * switches and the game's own frame gen come after that. While the game
+ * runs, the session so far; afterwards, the last session with the game's current Use choice, with the frame gen it
+ * ran with. Below it, the game's own frame gen as set in the game (the plugin can't read in-game settings). Kept in
+ * the plugin; only with "Share FPS results" on is a finished session's average shared.
+ */
+export function FpsLine({
+  appid,
+  choice,
+  running,
+  label,
+  hidden,
+  children,
+}: {
+  appid: string;
+  choice: GameChoice;
+  running: boolean;
+  label: (c: GameChoice) => string;
+  hidden?: boolean;
+  children?: ReactNode;
+}) {
+  const [status, setStatus] = useState<FpsStatus | null>(null);
+  const [reload, setReload] = useState(0);
+  const [compare, setCompare] = useState(false);
+  const visible = useQuickAccessVisible();
+  useEffect(() => {
+    if (!visible) return;
+    let cancelled = false;
+    const load = () =>
+      fpsStatus(appid)
+        .then((s) => {
+          if (!cancelled) setStatus(s);
+        })
+        .catch(() => {});
+    load();
+    const id = setInterval(load, POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [appid, reload, visible]);
+  const [sharing, setSharing] = useState<FpsSharing | null>(null);
+  const [community, setCommunity] = useState<CommunityFps | null>(null);
+  useEffect(() => {
+    getFpsSharing()
+      .then(setSharing)
+      .catch((e) => logError(`get_fps_sharing: ${e}`));
+  }, []);
+  useEffect(() => {
+    setCommunity(null);
+    if (!sharing?.community) return;
+    let cancelled = false;
+    fpsCommunity(appid)
+      .then((c) => {
+        if (!cancelled) setCommunity(c);
+      })
+      .catch((e) => logError(`fps_community: ${e}`));
+    return () => {
+      cancelled = true;
+    };
+  }, [appid, sharing?.community]);
+  const [detected, setDetected] = useState<IngameDetected | null>(null);
+  useEffect(() => {
+    setStatus(null);
+    setDetected(null);
+    let cancelled = false;
+    detectIngameFg(appid)
+      .then((d) => {
+        if (!cancelled) setDetected(d);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [appid]);
+  if (!status || hidden) return <>{children}</>;
+
+  const device = status.device ? ` · ${status.device}` : "";
+  const communityResults = community?.results ?? [];
+  const saved = Object.values(status.saved)
+    .filter((s) => s?.avg_fps != null)
+    .sort((a, b) => b.started - a.started);
+  const last = saved.find((s) => s.choice === choice);
+  const others = saved
+    .filter((s) => s !== last)
+    .map((s) => `${label(s.choice)}${s.fg ? ` (${s.fg})` : ""} ${s.avg_fps}`);
+  const othersText = others.length
+    ? ` ${others.length} other result${others.length > 1 ? "s" : ""} under Compare results.`
+    : "";
+
+  let title: string | null = null;
+  let about = "";
+  if (!status.capture && !(running && status.live)) {
+    title = last ? `Average output FPS: ${last.avg_fps} (measuring is off)` : null;
+    about = last ? `Last session with ${label(choice)}. ${fgText(last)}${othersText}${device}` : "";
+  } else if (running && status.live) {
+    const s = status.live;
+    if (status.status === "unavailable") {
+      title = "Output FPS: can't be measured here";
+      about = `Needs Game Mode's gamescope with frame time queries (${status.error}).${device}`;
+    } else if (s.avg_fps == null) {
+      title = "Average output FPS: measuring…";
+      const now =
+        status.status === "menu"
+          ? " Paused while this menu is open: close it and play for a minute."
+          : status.status === "waiting"
+            ? " The game isn't showing frames right now (loading or paused)."
+            : "";
+      about = `The first ${duration(30)} after the game starts and loading screens are left out.${now} ${s.fg ? fgText(s) : "Frame gen is checked after that."}${device}`;
+    } else {
+      title = `Average output FPS: ${s.avg_fps}`;
+      about = `This session so far (since frame gen last changed): ${duration(s.counted_s)} counted, ${ignoredText(s)}. ${fgText(s)} Counts every frame on screen, generated frames included.${device}`;
+    }
+  } else if (last) {
+    title = `Average output FPS: ${last.avg_fps}`;
+    about = `Last session with ${label(choice)}: ${duration(last.counted_s)} counted, ${ignoredText(last)}. ${fgText(last)}${communityText(communityFor(communityResults, last.choice, last.fg))} Counts every frame on screen, generated frames included.${othersText}${device}`;
+  } else if (others.length) {
+    title = "Average output FPS: not measured with this option yet";
+    about = `${othersText.trim()}${device}`;
+  } else if (status.capture) {
+    title = "Average output FPS: not measured yet";
+    about = `Play the game for a minute or more with this option and the average shows here.${device}`;
+  }
+
+  const found = status.ingame_detected ?? detected;
+  const shortFile = (f: string) => f.split("/").slice(-2).join("/");
+  const hitText = (hits: IngameDetected["hits"]) =>
+    hits
+      .slice(0, 4)
+      .map((h) => `${h.key} = ${h.value || "(empty)"} (${shortFile(h.file)})`)
+      .join("; ");
+  const settingHits = found?.hits.filter((h) => !h.info) ?? [];
+  const infoHits = found?.hits.filter((h) => h.info) ?? [];
+  const foundText = !found
+    ? "Searching the game's settings files…"
+    : `${settingHits.length ? `Found in its settings: ${hitText(settingHits)}.` : "No frame gen setting found in its settings files."}${
+        infoHits.length ? ` Not used (they say what the game supports): ${hitText(infoHits)}.` : ""
+      }`;
+  const autoLabel = `From the game's settings${found?.guess ? `: ${found.guess}` : found ? ": not found" : ""}`;
+  const options = [{ data: "", label: autoLabel }].concat(
+    status.ingame_fg_options.map((o) => ({ data: o, label: o })),
+  );
+  const pickIngame = (value: string) =>
+    setIngameFg(appid, value)
+      .then(() => setReload((n) => n + 1))
+      .catch(() => {});
+
+  const info = [
+    about,
+    `Frame gen set in the game: the game's own frame generation, saved with the FPS result. ${foundText} If that's wrong, pick what you set in the game.`,
+    `Measure FPS: ${MEASURE_INFO}`,
+    `Share FPS results: ${SHARE_DESCRIPTION}`,
+    `Show community FPS: ${COMMUNITY_INFO}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+  const when = (t: number) =>
+    new Date(t * 1000).toLocaleString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  const ranked = saved.slice().sort((a, b) => (b.avg_fps ?? 0) - (a.avg_fps ?? 0));
+
+  return (
+    <>
+      {title && (
+        <PanelSectionRow>
+          <InfoField label={title} info={info} infoTitle="Average output FPS" />
+        </PanelSectionRow>
+      )}
+      {children}
+      {saved.length > 1 && (
+        <PanelSectionRow>
+          <ToggleField label="Compare results" checked={compare} onChange={setCompare} />
+        </PanelSectionRow>
+      )}
+      {compare &&
+        saved.length > 1 &&
+        ranked.map((s) => (
+          <PanelSectionRow key={`${s.choice}|${s.fg}`}>
+            <Field
+              label={`${s.avg_fps} FPS · ${label(s.choice)}${s === last ? " (current)" : ""}`}
+              description={`Frame gen: ${s.fg || "none known"}.${communityText(communityFor(communityResults, s.choice, s.fg))} ${duration(s.counted_s)} counted, ${ignoredText(s)}. ${when(s.started)}`}
+              bottomSeparator="none"
+            />
+          </PanelSectionRow>
+        ))}
+      <PanelSectionRow>
+        <ToggleField
+          label="Measure FPS"
+          checked={status.capture}
+          onChange={(on) =>
+            setFpsCapture(on, running ? appid : "")
+              .then(() => setReload((n) => n + 1))
+              .catch(() => {})
+          }
+        />
+      </PanelSectionRow>
+      {sharing?.community && community && (
+        <PanelSectionRow>
+          <Field
+            label={`Community FPS${status.device ? ` on ${status.device}` : ""}`}
+            description={
+              communityResults.length
+                ? communityResults
+                    .slice(0, 6)
+                    .map((r) => `${r.avg} FPS · ${label(r.choice)}${r.fg ? ` (${r.fg})` : ""} · ${r.count} reports`)
+                    .join("\n")
+                : community.needs_share
+                  ? "Community results show after this device shares its first result: play a Steam game for 2 minutes or more, then close it."
+                  : community.error
+                  ? `Couldn't load community results (${community.error}).`
+                  : "No community results for this game on this device yet (each needs at least 3 reports)."
+            }
+            bottomSeparator="none"
+          />
+        </PanelSectionRow>
+      )}
+      <PanelSectionRow>
+        <ToggleField
+          label="Share FPS results"
+          checked={!!sharing?.share}
+          disabled={!sharing}
+          onChange={(on) =>
+            setFpsShare(on)
+              .then(setSharing)
+              .catch((e) => logError(`set_fps_share: ${e}`))
+          }
+        />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <ToggleField
+          label="Show community FPS"
+          description={sharing?.share ? undefined : "Needs Share FPS results on."}
+          checked={!!sharing?.community}
+          disabled={!sharing?.share}
+          onChange={(on) =>
+            setFpsCommunity(on)
+              .then(setSharing)
+              .catch((e) => logError(`set_fps_community: ${e}`))
+          }
+        />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <BelowDropdown
+          label="Frame gen set in the game"
+          rgOptions={options}
+          selectedOption={status.ingame_fg}
+          onChange={(o) => pickIngame(String(o.data))}
+        />
+      </PanelSectionRow>
+    </>
+  );
+}

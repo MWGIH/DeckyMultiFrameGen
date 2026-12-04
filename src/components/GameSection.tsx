@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ButtonItem, ConfirmModal, Field, PanelSection, PanelSectionRow, showModal, ToggleField } from "@decky/ui";
 import { BelowDropdown, openPicker } from "./BelowDropdown";
 import { ProgressRow } from "./ProgressRow";
+import { FpsLine } from "./FpsLine";
 import { GAME_NOTES } from "../gameNotes";
 import { toaster } from "@decky/api";
 import {
@@ -89,7 +90,7 @@ const SETUP: Record<GameChoice, [string, string]> = {
   "optiscaler+helixsr+mako": ["HelixSR in OptiScaler", "MAKO"],
   fsr4injector: ["FSR 4 (FSR4 Injector)", "game's own"],
   "fsr4injector+mako": ["FSR 4 (FSR4 Injector)", "MAKO"],
-  anrfg: ["game's own", "ANR FG"],
+  anrfg: ["game's own", "ANR FG (only while DLSS FG is on in the game)"],
 };
 
 function setupSummary(choice: GameChoice, running: boolean): string {
@@ -348,6 +349,72 @@ export function GameSection({
   const name =
     detail?.name ?? selected?.name ?? (selected ? `App ${selected.appid}` : "");
 
+  // The Use button with its warning and progress rows: under the average FPS, above the other FPS rows
+  const useRows = (
+    <>
+    {detail?.ok && gameRunning && (
+      <PanelSectionRow>
+        <Field
+          label="⚠️ Close the game to change the option"
+          description="Changing it while the game runs swaps files the game has open and can crash it, and new launch options only apply on the next start. Exit the game, then pick again."
+        />
+      </PanelSectionRow>
+    )}
+    {detail?.ok && (detail.installed || !detail.non_steam || detail.backend !== "none") && (
+      <PanelSectionRow>
+        <ButtonItem
+          layout="below"
+          description={useDescription(detail, showAll)}
+          disabled={switching !== null || gameRunning || installingHere !== null}
+          onClick={() =>
+            openPicker(
+              "Use",
+              ((showAll ? detail.all_choices : null) ?? detail.choices ?? [])
+                // every method the game can use: one that isn't installed yet is installed when it's picked
+                .slice()
+                .sort((a, b) => choiceRank(a) - choiceRank(b))
+                .map((c) => ({
+                  data: c,
+                  label:
+                    c !== detail.backend && missingFor(c).length
+                      ? `${CHOICE_LABELS[c]} (not installed)`
+                      : CHOICE_LABELS[c],
+                })),
+              detail.backend,
+              (o) => {
+                const c = o.data as GameChoice;
+                const missing = c === detail.backend ? [] : missingFor(c);
+                if (missing.length) installThenChoose(c, missing);
+                else choose(c);
+              },
+            )
+          }
+        >
+          {(detail.backend ?? "none") === "none" ? "Choose an option" : "Change option"}
+        </ButtonItem>
+      </PanelSectionRow>
+    )}
+    {installingHere && (
+      <PanelSectionRow>
+        <Field
+          label={`Installing for ${CHOICE_LABELS[installingHere.choice].replace(/ \(.*\)$/, "")}…`}
+          description="The game is set to it as soon as the install is done. Progress is at the top of the panel."
+        />
+      </PanelSectionRow>
+    )}
+    {switching !== null && (
+      <ProgressRow
+        title={
+          switching === "none"
+            ? "Removing from the game, please wait…"
+            : `Patching ${CHOICE_LABELS[switching].replace(/ \(.*\)$/, "")}, please wait…`
+        }
+        detail="Don't start the game until this is done."
+      />
+    )}
+    </>
+  );
+
   return (
     <PanelSection title="Game">
       {(!selected || selected.source === "picked") && (
@@ -412,65 +479,18 @@ export function GameSection({
               />
             </PanelSectionRow>
           )}
-          {detail?.ok && gameRunning && (
-            <PanelSectionRow>
-              <Field
-                label="⚠️ Close the game to change the option"
-                description="Changing it while the game runs swaps files the game has open and can crash it, and new launch options only apply on the next start. Exit the game, then pick again."
-              />
-            </PanelSectionRow>
-          )}
-          {detail?.ok && (detail.installed || !detail.non_steam || detail.backend !== "none") && (
-            <PanelSectionRow>
-              <ButtonItem
-                layout="below"
-                description={useDescription(detail, showAll)}
-                disabled={switching !== null || gameRunning || installingHere !== null}
-                onClick={() =>
-                  openPicker(
-                    "Use",
-                    ((showAll ? detail.all_choices : null) ?? detail.choices ?? [])
-                      // every method the game can use: one that isn't installed yet is installed when it's picked
-                      .slice()
-                      .sort((a, b) => choiceRank(a) - choiceRank(b))
-                      .map((c) => ({
-                        data: c,
-                        label:
-                          c !== detail.backend && missingFor(c).length
-                            ? `${CHOICE_LABELS[c]} (not installed)`
-                            : CHOICE_LABELS[c],
-                      })),
-                    detail.backend,
-                    (o) => {
-                      const c = o.data as GameChoice;
-                      const missing = c === detail.backend ? [] : missingFor(c);
-                      if (missing.length) installThenChoose(c, missing);
-                      else choose(c);
-                    },
-                  )
-                }
-              >
-                {(detail.backend ?? "none") === "none" ? "Choose an option" : "Change option"}
-              </ButtonItem>
-            </PanelSectionRow>
-          )}
-          {installingHere && (
-            <PanelSectionRow>
-              <Field
-                label={`Installing for ${CHOICE_LABELS[installingHere.choice].replace(/ \(.*\)$/, "")}…`}
-                description="The game is set to it as soon as the install is done. Progress is at the top of the panel."
-              />
-            </PanelSectionRow>
-          )}
-          {switching !== null && (
-            <ProgressRow
-              title={
-                switching === "none"
-                  ? "Removing from the game, please wait…"
-                  : `Patching ${CHOICE_LABELS[switching].replace(/ \(.*\)$/, "")}, please wait…`
-              }
-              detail="Don't start the game until this is done."
-            />
+          {detail?.ok && (detail.installed || !detail.non_steam || detail.backend !== "none") ? (
+            <FpsLine
+              appid={selected.appid}
+              choice={detail.backend ?? "none"}
+              running={gameRunning}
+              label={(c) => CHOICE_LABELS[c].replace(/ \(.*\)$/, "")}
+              hidden={switching !== null}
+            >
+              {useRows}
+            </FpsLine>
+          ) : (
+            useRows
           )}
           {detail?.ok &&
             detail.installed &&
