@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Field, PanelSectionRow, ToggleField } from "@decky/ui";
 import { useQuickAccessVisible } from "@decky/api";
 import {
@@ -20,6 +20,7 @@ import {
   type IngameDetected,
 } from "../api";
 import { BelowDropdown } from "./BelowDropdown";
+import { InfoField } from "./InfoField";
 
 const POLL_MS = 5000;
 
@@ -53,8 +54,15 @@ const communityFor = (results: CommunityResult[], choice: GameChoice, fg: string
 const communityText = (r: CommunityResult | undefined) =>
   r ? ` Community: ${r.avg} FPS (${r.count} reports).` : "";
 
+const MEASURE_INFO =
+  "Measures the running game's FPS and reads its frame gen settings. Switch it off to check it doesn't cost " +
+  "performance; results so far are kept.";
+const COMMUNITY_INFO = "Shows the average other players get in this game on the same device type, next to your results.";
+
 /**
- * Average output FPS (every frame on screen, generated frames included) under "Currently set": while the game
+ * Average output FPS (every frame on screen, generated frames included) under "Currently set", with its details
+ * behind an ⓘ button. `children` (the Use button) goes under it; Compare results, the community list, the FPS
+ * switches and the game's own frame gen come after that. While the game
  * runs, the session so far; afterwards, the last session with the game's current Use choice, with the frame gen it
  * ran with. Below it, the game's own frame gen as set in the game (the plugin can't read in-game settings). Kept in
  * the plugin; only with "Share FPS results" on is a finished session's average shared.
@@ -64,11 +72,15 @@ export function FpsLine({
   choice,
   running,
   label,
+  hidden,
+  children,
 }: {
   appid: string;
   choice: GameChoice;
   running: boolean;
   label: (c: GameChoice) => string;
+  hidden?: boolean;
+  children?: ReactNode;
 }) {
   const [status, setStatus] = useState<FpsStatus | null>(null);
   const [reload, setReload] = useState(0);
@@ -124,7 +136,7 @@ export function FpsLine({
       cancelled = true;
     };
   }, [appid]);
-  if (!status) return null;
+  if (!status || hidden) return <>{children}</>;
 
   const device = status.device ? ` · ${status.device}` : "";
   const communityResults = community?.results ?? [];
@@ -168,6 +180,9 @@ export function FpsLine({
   } else if (others.length) {
     title = "Average output FPS: not measured with this option yet";
     about = `${othersText.trim()}${device}`;
+  } else if (status.capture) {
+    title = "Average output FPS: not measured yet";
+    about = `Play the game for a minute or more with this option and the average shows here.${device}`;
   }
 
   const found = status.ingame_detected ?? detected;
@@ -193,6 +208,16 @@ export function FpsLine({
       .then(() => setReload((n) => n + 1))
       .catch(() => {});
 
+  const info = [
+    about,
+    `Frame gen set in the game: the game's own frame generation, saved with the FPS result. ${foundText} If that's wrong, pick what you set in the game.`,
+    `Measure FPS: ${MEASURE_INFO}`,
+    `Share FPS results: ${SHARE_DESCRIPTION}`,
+    `Show community FPS: ${COMMUNITY_INFO}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
   const when = (t: number) =>
     new Date(t * 1000).toLocaleString(undefined, {
       month: "short",
@@ -206,9 +231,10 @@ export function FpsLine({
     <>
       {title && (
         <PanelSectionRow>
-          <Field label={title} description={about} bottomSeparator="none" />
+          <InfoField label={title} info={info} infoTitle="Average output FPS" />
         </PanelSectionRow>
       )}
+      {children}
       {saved.length > 1 && (
         <PanelSectionRow>
           <ToggleField label="Compare results" checked={compare} onChange={setCompare} />
@@ -228,7 +254,6 @@ export function FpsLine({
       <PanelSectionRow>
         <ToggleField
           label="Measure FPS"
-          description="Measures the running game's FPS and reads its frame gen settings. Switch it off to check it doesn't cost performance; results so far are kept."
           checked={status.capture}
           onChange={(on) =>
             setFpsCapture(on, running ? appid : "")
@@ -260,7 +285,6 @@ export function FpsLine({
       <PanelSectionRow>
         <ToggleField
           label="Share FPS results"
-          description={SHARE_DESCRIPTION}
           checked={!!sharing?.share}
           disabled={!sharing}
           onChange={(on) =>
@@ -273,11 +297,7 @@ export function FpsLine({
       <PanelSectionRow>
         <ToggleField
           label="Show community FPS"
-          description={
-            sharing?.share
-              ? "Shows the average other players get in this game on the same device type, next to your results."
-              : "Turn on Share FPS results to see community results."
-          }
+          description={sharing?.share ? undefined : "Needs Share FPS results on."}
           checked={!!sharing?.community}
           disabled={!sharing?.share}
           onChange={(on) =>
@@ -290,7 +310,6 @@ export function FpsLine({
       <PanelSectionRow>
         <BelowDropdown
           label="Frame gen set in the game"
-          description={`The game's own frame generation, saved with the FPS result. ${foundText} If that's wrong, pick what you set in the game.`}
           rgOptions={options}
           selectedOption={status.ingame_fg}
           onChange={(o) => pickIngame(String(o.data))}
