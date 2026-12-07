@@ -391,7 +391,7 @@ function Fsr4FullPanel({
               row(
                 `c${g.appid}`,
                 g.name,
-                `${g.enabled ? "FSR4 Injector is in it." : "Set its Use to FSR4 Injector to turn it on."} Ships ${g.ffx_dll}.${g.anticheat ? " ⚠️ Has anti-cheat: online bans are possible." : ""}`,
+                `${g.enabled ? "FSR4 Injector is in it." : "Set its Use to FSR4 Injector to turn it on."} Ships ${g.ffx_dll}.${g.ffx_by_amd === false ? ` ⚠️ ${NOT_AMD_SIGNED}` : ""}${g.anticheat ? " ⚠️ Has anti-cheat: online bans are possible." : ""}`,
               ),
             )
           : row(
@@ -403,6 +403,10 @@ function Fsr4FullPanel({
     </>
   );
 }
+
+// FSR4 Injector 1.3.0+ reads the signer of the game's FidelityFX DLL (Rayman Legends Retold ships Ubisoft's own)
+const NOT_AMD_SIGNED =
+  "This game's FidelityFX DLL isn't signed by AMD, and AMD's FSR 4 library refuses it, so the game will most likely stay on FSR 3.";
 
 const VERDICTS: Record<string, string> = {
   ok: "✓ FSR 4 active",
@@ -534,6 +538,11 @@ export function Fsr4Game({
           }
         />
       </PanelSectionRow>
+      {game.ffx_by_amd === false && (
+        <PanelSectionRow>
+          <Field label="⚠️ FSR 4 probably won't work here" description={NOT_AMD_SIGNED} />
+        </PanelSectionRow>
+      )}
       {game.anticheat && (
         <PanelSectionRow>
           <Field

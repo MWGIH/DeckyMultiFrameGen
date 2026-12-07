@@ -254,7 +254,8 @@ class FSR4Injector:
             if root.count("/") - base_depth >= game_files.MAX_DEPTH:
                 dirs[:] = []
         return {"target_dir": _load_dir(install_dir, found[0]) if found else None,
-                "ffx_dll": found[1] if found else None, "anticheat": anticheat}
+                "ffx_dll": found[1] if found else None, "anticheat": anticheat,
+                "ffx_by_amd": _ffx_by_amd(m, found[0]) if found else None}
 
     def game_status(self, appid: int, install_dir: str, watermark: bool) -> dict:
         m = self.mods()
@@ -270,6 +271,7 @@ class FSR4Injector:
         applied = (entry or {}).get("launch_applied") or ""
         return {"ok": True, "unpacked": True, "ready": self.ready(), "found": bool(where["target_dir"]),
                 "ffx_dll": where["ffx_dll"], "anticheat": where["anticheat"], "enabled": entry is not None,
+                "ffx_by_amd": where["ffx_by_amd"],
                 "target_dir": (entry or {}).get("target_dir") or where["target_dir"],
                 "verdict": verdict if entry else None, "reason": reason if entry else None,
                 "watermark": (m.install.WATERMARK in applied.split()) if entry else watermark,
@@ -359,7 +361,20 @@ class FSR4Injector:
             return []
         manifest = self.manifest()
         return [{"appid": str(g["appid"]), "name": g["name"], "ffx_dll": g["ffx_dll"], "anticheat": g["anticheat"],
-                 "enabled": g["appid"] in manifest.entries} for g in m.games.scan(steam_root)]
+                 "ffx_by_amd": g.get("ffx_by_amd"), "enabled": g["appid"] in manifest.entries}
+                for g in m.games.scan(steam_root)]
+
+
+def _ffx_by_amd(m, ffx_dir: str):
+    """False when the game's FidelityFX DLL is signed by someone other than AMD (FSR4 Injector 1.3.0+ can tell):
+    AMD's FSR 4 library then refuses it and the game stays on FSR 3. None when the release can't tell."""
+    check = getattr(m.games, "ffx_by_amd", None) if m else None
+    if not check:
+        return None
+    try:
+        return bool(check(ffx_dir))
+    except Exception:
+        return None
 
 
 def _load_dir(install_dir: str, ffx_dir: str) -> str:

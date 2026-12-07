@@ -190,6 +190,9 @@ def _link_or_copy(src, dst):
     except OSError:
         os.remove(tmp)
         raise
+    # POSIX rename between two links to the same file does nothing, so a re-install over our own link keeps tmp
+    if os.path.lexists(tmp):
+        os.remove(tmp)
 
 
 def _write(dst, data):
@@ -389,6 +392,10 @@ def verdict(status):
         return "failed", "The AMD FSR4 DLL did not load."
     if not status.get("family"):
         return "failed", f"GPU {status.get('gpu', '?')} is not supported by this plugin version."
+    # AMD's DLL answers E_INVALIDARG when the game's FidelityFX DLL is not signed by AMD (e.g. Ubisoft's own build)
+    if status.get("last_hr") == "0x80070057" and not status.get("provider"):
+        return "failed", ("AMD's FSR4 refused this game's FidelityFX DLL because it is not signed by AMD, "
+                          "so the game stays on FSR3.")
     if active == "unknown":
         return "failed", "This AMD DLL version is not recognised; the plugin needs an update."
     if active == "FSR3":

@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import shutil
+import struct
 import unittest
 from pathlib import Path
 
@@ -13,6 +14,19 @@ FIXTURE = Path(__file__).resolve().parent / "fixtures" / "fsr4injector"
 TOKEN = "WINEDLLOVERRIDES=amdxc64=n,b"
 GPU = {"device": 0x163F, "family": 144, "rev": 1, "arch": "RDNA 2 APU (Van Gogh)", "model": "INT8_LITE",
        "model_name": "INT8 Lite", "verified": False}
+
+
+def signed_dll(signer: bytes) -> bytes:
+    """A PE32+ file whose certificate table holds `signer`, as much as FSR4 Injector 1.3.0's signer check reads."""
+    data = bytearray(0x400)
+    data[:2] = b"MZ"
+    data[0x3C:0x40] = (0x80).to_bytes(4, "little")
+    data[0x80:0x84] = b"PE\0\0"
+    opt = 0x80 + 24
+    data[opt:opt + 2] = b"\x0b\x02"
+    cert = b"0\x82 " + signer + b" Code Signing"
+    struct.pack_into("<II", data, opt + 112 + 4 * 8, len(data), len(cert))
+    return bytes(data) + cert
 
 
 def run(coro):
@@ -56,7 +70,7 @@ class FSR4InjectorTests(unittest.TestCase):
         unpack_release(self.fsr4)
         backend = next(b for b in run(self.plugin.get_backends()) if b["id"] == "fsr4injector")
         self.assertTrue(backend["installed"])
-        self.assertEqual(backend["version"], "1.2.0")
+        self.assertEqual(backend["version"], "1.3.0")
         r = run(self.plugin.set_game_backend("2420110", "fsr4injector", "-dx12"))
         self.assertTrue(r["fsr4"]["ok"], r)
         self.assertEqual(r["launch_options"], f"{TOKEN} %command% -dx12")
@@ -96,12 +110,21 @@ class FSR4InjectorTests(unittest.TestCase):
         unpack_release(self.fsr4)
         run(self.plugin.set_game_backend("2420110", "fsr4injector", ""))
         d = run(self.plugin.fsr4_details())
-        self.assertEqual((d["version"], d["gpu"]["pci"], d["amd"]["ready"]), ("1.2.0", "1002:163f", True))
+        self.assertEqual((d["version"], d["gpu"]["pci"], d["amd"]["ready"]), ("1.3.0", "1002:163f", True))
         self.assertEqual(d["launch_options"]["watermark"], f"{TOKEN} FSR_WATERMARK=1 %command%")
         self.assertEqual([(g["appid"], g["name"], g["verdict"]) for g in d["games"]],
                          [("2420110", "Some FSR 3.1 Game", "unknown")])
         c = run(self.plugin.fsr4_compatible_games())
         self.assertEqual([(g["appid"], g["enabled"]) for g in c["games"]], [("2420110", True)])
+
+    def test_fidelityfx_dll_not_signed_by_amd_is_flagged(self):
+        unpack_release(self.fsr4)
+        self.assertTrue(run(self.plugin.fsr4_game_status("2420110"))["ffx_by_amd"])   # unsigned stand-in: no warning
+        (self.game_dir / "amd_fidelityfx_dx12.dll").write_bytes(signed_dll(b"Ubisoft Entertainment"))
+        self.assertIs(run(self.plugin.fsr4_game_status("2420110"))["ffx_by_amd"], False)
+        self.assertEqual([g["ffx_by_amd"] for g in run(self.plugin.fsr4_compatible_games())["games"]], [False])
+        (self.game_dir / "amd_fidelityfx_dx12.dll").write_bytes(signed_dll(b"Advanced Micro Devices, Inc."))
+        self.assertTrue(run(self.plugin.fsr4_game_status("2420110"))["ffx_by_amd"])
 
     def test_game_without_fsr_3_1(self):
         unpack_release(self.fsr4)
