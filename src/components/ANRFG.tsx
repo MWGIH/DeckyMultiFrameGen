@@ -184,6 +184,8 @@ const MODEL_SIZES = [
 export function AnrGame({ appid, status }: { appid: string; status: AnrStatus | null }) {
   const [game, setGame] = useState<AnrGameStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  // the last failure in full: a toast cuts it short (the installer's message starts with the game's folder)
+  const [failed, setFailed] = useState("");
   const load = () => anrGameStatus(appid).then(setGame, () => undefined);
   useEffect(() => {
     load();
@@ -194,7 +196,8 @@ export function AnrGame({ appid, status }: { appid: string; status: AnrStatus | 
     try {
       const current = (await readLaunchOptions(Number(appid))) ?? "";
       const r = await anrGameOn(appid, current);
-      if (!r.ok) toast(r.error ?? "Couldn't put ANR FG in");
+      setFailed(r.ok ? "" : (r.error ?? "Couldn't put ANR FG in"));
+      if (!r.ok) toast("Couldn't put ANR FG in. The reason is under the button.");
       else if (applyLaunchOptions(appid, current, r.launch_options))
         toast("ANR FG is in. In the game, turn on DLSS frame generation.");
     } finally {
@@ -243,11 +246,23 @@ export function AnrGame({ appid, status }: { appid: string; status: AnrStatus | 
           </PanelSectionRow>
         </>
       ) : (
-        <PanelSectionRow>
-          <ButtonItem layout="below" disabled={busy} onClick={putIn}>
-            Put ANR FG in this game
-          </ButtonItem>
-        </PanelSectionRow>
+        <>
+          <PanelSectionRow>
+            <ButtonItem
+              layout="below"
+              disabled={busy}
+              onClick={putIn}
+              description="ANR FG isn't in this game yet. Close the game first: it can't go in while the game runs."
+            >
+              Put ANR FG in this game
+            </ButtonItem>
+          </PanelSectionRow>
+          {failed && (
+            <PanelSectionRow>
+              <Field label="Couldn't put ANR FG in" description={failed} />
+            </PanelSectionRow>
+          )}
+        </>
       )}
     </>
   );

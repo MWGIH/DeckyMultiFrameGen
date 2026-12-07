@@ -284,6 +284,39 @@ python3 -m unittest discover -s tests
 # MULTIFG_NETWORK_TESTS=1 installs and patches OptiScaler end to end (downloads from upstream, needs 7z)
 ```
 
+## Privacy: anonymous install count
+
+MultiFrameGen lets us know it's installed on this device type. When the plugin is installed or updated (and at no other
+time) it sends:
+
+| Field | Example |
+| --- | --- |
+| install_id | a random ID made on your device |
+| version | 1.15.0 |
+| channel | main or test |
+| device | Steam Deck OLED |
+| os | SteamOS 3.7.13 |
+
+It doesn't send your games, settings, Steam account or anything else that identifies you, and your IP address isn't
+stored. Turn it off under Backends > Anonymous install count. Turning it off or
+uninstalling the plugin marks this device's record as removed, and the record is permanently deleted 30 days later.
+### Share FPS results (off unless you turn it on)
+
+FPS results stay on your device unless you turn on **Share FPS results** (under the FPS line). Then, after each game
+session with at least 2 minutes of gameplay counted, it shares: the Steam game (its app ID), the Use option and frame
+gen setting (for example "OptiScaler + MAKO 2x"), the average FPS, your device type and the plugin version. There's no
+install ID, no Steam account, no settings, and no non-Steam games (their names can be personal), so results can't be
+linked back to you or to each other. Your device also gets a random sharing key with its first result: it's never
+stored with the results and only lets it read community results, and it's deleted when you turn sharing off (or
+after 90 days without a shared result).
+
+**Why it helps:** finding the best upscaler and frame gen combination for a game takes trial and error. With **Show
+community FPS** on (only while you share), you see what others get with the same game and device next to your own
+results, for example "72 FPS (you) · Community: 68 FPS (41 reports)". A result shows once it has 3 reports. The
+community totals can only be read by devices that share and by signed-in users of authorised apps.
+
+The server code is in [telemetry/](telemetry/).
+
 ## License
 
 [GPL-3.0-or-later](LICENSE). Upstream license texts are in [licenses/](licenses/).

@@ -15,7 +15,8 @@ from multifg.anrfg import ANRFG
 from multifg.fsr4injector import FSR4Injector
 from multifg.helixsr import OPTI_RELEASE, HelixSR
 from multifg.opti_job import OptiInstallJob
-from multifg import fsr4lite, fsr4overrides
+from multifg import fsr4lite, fsr4overrides, ingame_fg, telemetry
+from multifg.fps import FpsMonitor, Store as FpsStore
 from multifg.optiscaler import FSR4_VARIANTS, OPTISCALER_ARCHIVE_ASSET, OptiScaler
 from multifg.settings import Settings
 
@@ -32,6 +33,132 @@ OPTI_PLAIN_GAMES = {"4115450"}   # Phantom Blade Zero
 MAKO = MakoPlugin()  # MAKO Decky's backend (vendored); its methods are exposed below as mako_<name>
 FSR4 = FSR4Injector(Path(decky.DECKY_PLUGIN_RUNTIME_DIR), Path(decky.DECKY_PLUGIN_SETTINGS_DIR))
 ANR = ANRFG(Path(decky.DECKY_PLUGIN_RUNTIME_DIR))
+# The game's own frame generation, as the user says it's set in the game (the plugin can't read in-game settings)
+INGAME_FG = ["Off", "XeSS FG 2x", "XeSS FG 3x", "XeSS FG 4x", "FSR FG 2x", "DLSS FG 2x", "DLSS FG 3x", "DLSS FG 4x"]
+
+
+def _mako_fg_label(appid: str) -> str:
+    """What MAKO's Renderer applies in the running game, e.g. "MAKO 2x" or "MAKO adaptive up to 4x"."""
+    service = MAKO.runtime_state_service
+    status = service.get_status("", appid)
+    for ctx in status.get("contexts") or []:
+        if not service._belongs_to_app(ctx, appid):
+            continue
+        applied = ctx.get("applied") or {}
+        # the setting, not whether it's generating right now: MAKO pauses frame generation while the menu is open
+        if not applied.get("frame_generation_enabled"):
+            return "MAKO FG off"
+        if applied.get("adaptive"):
+            target = applied.get("target_fps")
+            return (f"MAKO adaptive up to {applied.get('adaptive_max_multiplier')}x"
+                    + (f", {target} FPS target" if target else ""))
+        return f"MAKO {applied.get('multiplier')}x"
+    return ""
+
+
+def _fps_capture() -> bool:
+    """The "Measure FPS" switch, on by default."""
+    return SETTINGS.load().get("fps_capture", True) is not False
+
+
+_INGAME_SCANS: dict[str, dict] = {}   # appid -> last ingame_fg.scan result, with "at" (monotonic)
+INGAME_RESCAN_S = 120.0
+
+
+async def _ingame_detect(appid: str, fresh: bool = False) -> dict:
+    """The game's own frame generation found in its settings files (multifg.ingame_fg). While the game runs only the
+    files found before are read (every INGAME_RESCAN_S, so settings changed in the game show up); the search of the
+    prefix and game folder waits until the game isn't running."""
+    cached = _INGAME_SCANS.get(appid)
+    if cached and not fresh and time.monotonic() - cached["at"] < INGAME_RESCAN_S:
+        return cached
+    running = bool(FPS.session and FPS.session.appid == appid)
+    game = _game_record(appid)
+    install = game["install_path"] if game and game.get("install_found") else None
+    steamapps = [d for d in (steam_library.steamapps_dir(lib) for lib in steam_library.library_paths(HOME)) if d]
+    known = SETTINGS.game_value(appid, "fg_config_files") or []
+    result = await asyncio.to_thread(ingame_fg.scan, steamapps, appid, install, known, not running)
+    if result["files"] and result["files"] != known:
+        SETTINGS.set_game_value(appid, "fg_config_files", result["files"][:10])
+    result["at"] = time.monotonic()
+    _INGAME_SCANS[appid] = result
+    return result
+
+
+async def _ingame_label(appid: str) -> str:
+    """"in game: XeSS FG 2x": the user's pick in the panel, else what the game's settings files say."""
+    picked = SETTINGS.game_value(appid, "ingame_fg")
+    if picked == "Off":
+        return ""
+    if picked in INGAME_FG:
+        return f"in game: {picked}"
+    found = (await _ingame_detect(appid)).get("guess")
+    return f"in game: {found} (from its settings)" if found and found != "Off" else ""
+
+
+_PLUGIN_FG: dict[str, str] = {}   # appid -> MAKO / HelixSR frame gen label, read when the menu is open
+
+
+async def _plugin_fg_label(appid: str, choice: str) -> str:
+    """MAKO's frame gen from its Renderer and HelixSR's if its switch is on. Both are only changed in the Quick Access
+    Menu, so this is read when the game starts and while the menu is open, not all the time."""
+    parts = []
+    used = choice.split("+")
+    if "mako" in used:
+        mako = await asyncio.to_thread(_mako_fg_label, appid)
+        if mako:
+            parts.append(mako)
+    if "helixsr" in used:
+        game = await _for_game(appid, HELIXSR.game_status)
+        folder = game.get("exe_folder") if game.get("current") == "scaler" else None
+        if folder and await asyncio.to_thread(helix_fg.enabled, folder):
+            parts.append("HelixSR FG")
+    _PLUGIN_FG[appid] = " + ".join(parts)
+    return _PLUGIN_FG[appid]
+
+
+async def _fg_label(appid: str, choice: str) -> str:
+    """The frame generation running in the game, for the FPS result: MAKO's and HelixSR's (read once, then while
+    the menu is open), and the game's own (the panel's pick, or its settings files). "" when none is known."""
+    plugin = _PLUGIN_FG.get(appid)
+    if plugin is None:
+        plugin = await _plugin_fg_label(appid, choice)
+    parts = [plugin] if plugin else []
+    ingame = await _ingame_label(appid)
+    if "anrfg" in choice.split("+") and ANR.installed_in(SETTINGS.game_value(appid, "anr_dir")):
+        # ANR FG replaces the game's DLSS frame generation, so it only runs while that is on in the game
+        game_fg = ingame.removeprefix("in game: ")
+        if game_fg.startswith("DLSS FG"):
+            ingame = "ANR FG" + game_fg[len("DLSS FG"):]
+        else:
+            parts.append(f"ANR FG not running ({ingame or 'DLSS FG not on in the game'})")
+            ingame = ""
+    if ingame:
+        parts.append(ingame)
+    return " + ".join(parts)
+
+
+# average output FPS per game and Use choice, kept only in the settings folder (nothing is sent anywhere)
+FPS = FpsMonitor(FpsStore(Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "fps.json"), decky.DECKY_USER,
+                 lambda m: decky.logger.warning(m), _fg_label)
+
+
+async def _share_fps(summary: dict | None, device: str = "") -> None:
+    """Share FPS results (off unless switched on): a finished session's average, plus any kept from offline times."""
+    try:
+        sent = await asyncio.to_thread(telemetry.share_fps, SETTINGS, summary, device, decky.DECKY_PLUGIN_VERSION)
+        if sent:
+            decky.logger.info(f"FPS sharing: sent {sent} result(s)")
+    except Exception as exc:
+        decky.logger.warning(f"FPS sharing: {exc}")
+
+
+def _on_fps_finished(summary: dict, device: str) -> None:
+    if telemetry.fps_sharing(SETTINGS)["share"]:
+        asyncio.get_event_loop().create_task(_share_fps(summary, device))
+
+
+FPS.on_finish = _on_fps_finished
 updates.use_cache_file(Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "github-api-cache.json")
 _APPID = re.compile(r"\d{1,10}")
 
@@ -469,6 +596,13 @@ def _anr_on(appid: str, launch: str) -> dict:
     target = _anr_target(appid)
     if not target:
         return {"ok": False, "error": "This game isn't installed"}
+    # ANR's installer refuses while another OptiScaler folder is in the game (seen in Hogwarts Legacy after HelixSR
+    # Scaler): one left behind once nothing else is patched in is swept first
+    t = Path(target)
+    if ((t / leftovers.OPTI_FOLDER).is_dir() and not (t / leftovers.OPTI_FOLDER / leftovers.ANR_RECORD).exists()
+            and not (t / leftovers.opti.MARKER_FILENAME).exists() and not (t / "HelixSR-Scaler.files").exists()):
+        left = leftovers.sweep(t, Path(HOME) / "fgmod")
+        decky.logger.info(f"Leftovers cleaned before ANR FG in {appid}: {left}")
     r = ANR.install(target)
     if r.get("ok"):
         SETTINGS.set_game_value(appid, "anr_dir", target)
@@ -540,6 +674,24 @@ async def _watch_game_updates() -> None:
     while True:
         await _repatch_updated_games()
         await asyncio.sleep(GAME_UPDATE_POLL_S)
+
+
+INSTALL_PING_DELAY_S = 20
+
+
+async def _install_ping(delay: float = 0) -> None:
+    """The anonymous install count's ping, sent only on a new install or a version change."""
+    try:
+        if delay:
+            await asyncio.sleep(delay)
+        if await asyncio.to_thread(telemetry.ping_if_needed, SETTINGS, decky.DECKY_PLUGIN_VERSION):
+            decky.logger.info("install count: sent")
+        if delay:
+            await _share_fps(None)   # FPS results kept while offline, if sharing is on
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        decky.logger.warning(f"install count: {exc}")
 
 
 async def _for_game(appid, work):
@@ -1255,6 +1407,37 @@ class Plugin:
         await asyncio.to_thread(SETTINGS.set_test_builds, bool(on))
         return bool(on)
 
+    # --- anonymous install count ---
+
+    async def get_install_count(self) -> dict:
+        """The install count switch, whether its one-time notice was seen, and the last ping sent."""
+        return await asyncio.to_thread(telemetry.status, SETTINGS)
+
+    async def set_install_count(self, on: bool) -> dict:
+        await asyncio.to_thread(telemetry.set_enabled, SETTINGS, bool(on))
+        if on:
+            asyncio.get_event_loop().create_task(_install_ping())
+        return await asyncio.to_thread(telemetry.status, SETTINGS)
+
+    async def set_install_notice_seen(self) -> None:
+        await asyncio.to_thread(telemetry.set_notice_seen, SETTINGS)
+
+    # --- FPS sharing and community FPS (both off unless switched on) ---
+
+    async def get_fps_sharing(self) -> dict:
+        return await asyncio.to_thread(telemetry.fps_sharing, SETTINGS)
+
+    async def set_fps_share(self, on: bool) -> dict:
+        return await asyncio.to_thread(telemetry.set_fps_share, SETTINGS, bool(on))
+
+    async def set_fps_community(self, on: bool) -> dict:
+        return await asyncio.to_thread(telemetry.set_fps_community, SETTINGS, bool(on))
+
+    async def fps_community(self, appid: str) -> dict:
+        """Other players' average FPS for this game on this device type (only for people who share their own)."""
+        appid = _valid_appid(appid)
+        return await asyncio.to_thread(telemetry.community, SETTINGS, appid, FPS.device)
+
     async def get_setup_done(self) -> bool:
         """Whether the first-time install setup was finished or skipped."""
         return await asyncio.to_thread(SETTINGS.setup_done)
@@ -1323,12 +1506,74 @@ class Plugin:
                                        guard(fsr4injector), guard(anrfg))
         return dict(zip(("plugin", "optiscaler", "helixsr", "mako", "fsr4injector", "anrfg"), results))
 
+    async def fps_watch(self, appid: str = "") -> None:
+        """The game running now ("" for none), from the frontend: measuring follows it."""
+        appid = str(appid or "")
+        if appid and not _APPID.fullmatch(appid):
+            return
+        if not _fps_capture():
+            appid = ""
+        ended = FPS.session.appid if FPS.session and FPS.session.appid != appid else None
+        FPS.watch(appid, SETTINGS.game_choice(appid) if appid else "none")
+        if ended and _fps_capture():
+            # the game closed: now its folders can be searched for its settings files without slowing it
+            asyncio.get_event_loop().create_task(_ingame_detect(ended, fresh=True))
+
+    async def fps_menu(self, open: bool) -> None:
+        """Steam's Quick Access Menu opened or closed: frame generation pauses while it's open, so FPS isn't
+        sampled then."""
+        FPS.menu_open = bool(open)
+
+    async def set_fps_capture(self, on: bool, running_appid: str = "") -> bool:
+        """The panel's "Measure FPS" switch (on unless switched off). Off ends the running game's session (what it
+        measured so far is kept) and stops all FPS and frame gen checks."""
+        data = SETTINGS.load()
+        data["fps_capture"] = bool(on)
+        SETTINGS.save(data)
+        await self.fps_watch(running_appid if on else "")
+        return _fps_capture()
+
+    async def fps_status(self, appid: str) -> dict:
+        appid = _valid_appid(appid)
+        out = FPS.game_status(appid)   # the panel asks every few seconds, only while the menu is open
+        if out.get("live") is not None and FPS.session:
+            # MAKO / HelixSR settings can only change in the menu, so this is when they're read again
+            await _plugin_fg_label(appid, FPS.session.choice)
+            label = await _fg_label(appid, FPS.session.choice)
+            FPS.session.fg_now = label
+            out["live"]["fg"] = label or out["live"]["fg"]
+        scan = _INGAME_SCANS.get(appid)
+        detected = {k: scan[k] for k in ("guess", "hits")} if scan else None
+        return {**out, "capture": _fps_capture(), "ingame_fg": SETTINGS.game_value(appid, "ingame_fg") or "", "ingame_fg_options": INGAME_FG,
+                "ingame_detected": detected}
+
+    async def detect_ingame_fg(self, appid: str) -> dict:
+        """Searches the game's settings files for its own frame generation now (the panel's game, also when it
+        isn't running)."""
+        appid = _valid_appid(appid)
+        if not _fps_capture():
+            r = _INGAME_SCANS.get(appid) or {"guess": "", "hits": []}
+            return {"guess": r["guess"], "hits": r["hits"]}
+        r = await _ingame_detect(appid, fresh=True)
+        return {"guess": r["guess"], "hits": r["hits"]}
+
+    async def set_ingame_fg(self, appid: str, value: str = "") -> str:
+        """The game's own frame generation as set in the game ("" for off), kept with the FPS results."""
+        appid = _valid_appid(appid)
+        if value in INGAME_FG:
+            SETTINGS.set_game_value(appid, "ingame_fg", value)
+        else:
+            SETTINGS.clear_game_value(appid, "ingame_fg")
+        return SETTINGS.game_value(appid, "ingame_fg") or ""
+
     async def log_error(self, message: str) -> None:
         decky.logger.error(f"frontend: {message}")
 
     async def _main(self):
         decky.logger.info("DeckyMultiFrameGen loaded")
         self._update_watch = asyncio.get_event_loop().create_task(_watch_game_updates())
+        # after a short wait, so the network is up when Steam has just started
+        self._install_ping = asyncio.get_event_loop().create_task(_install_ping(INSTALL_PING_DELAY_S))
         try:
             await MAKO._main()
         except Exception:
@@ -1338,11 +1583,22 @@ class Plugin:
         watch = getattr(self, "_update_watch", None)
         if watch:
             watch.cancel()
+        ping = getattr(self, "_install_ping", None)
+        if ping:
+            ping.cancel()
+        FPS.stop()
         try:
             await MAKO._unload()
         except Exception:
             decky.logger.exception("MAKO unload")
         decky.logger.info("DeckyMultiFrameGen unloaded")
+
+    async def _uninstall(self):
+        """Decky calls this when the plugin is uninstalled: the install count records the removal (if online)."""
+        try:
+            await asyncio.to_thread(telemetry.remove, SETTINGS, "uninstalled", timeout=3)
+        except Exception:
+            decky.logger.exception("install count removal")
 
 
 async def _mako_install_mako():

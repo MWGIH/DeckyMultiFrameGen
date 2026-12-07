@@ -21,6 +21,10 @@ OPTI_OWN_FILES = ("OptiScaler.ini", "OptiScaler.log", opti.MARKER_FILENAME, "fgm
 # OptiScaler's too, but a game can have them of its own: removed only next to OptiScaler's own files
 OPTI_FILES = (*OPTI_OWN_FILES, "nvngx.ini", "fakenvapi.ini", "fakenvapi.log", "dlssg_to_fsr3.log")
 OPTI_DIRS = ("D3D12_Optiscaler",)
+# OptiScaler 0.9+'s folder (HelixSR Scaler's and ANR FG's builds use it too): ANR FG's own (with its install record)
+# is never swept, and its installer refuses to run while another one is there
+OPTI_FOLDER = "OptiScaler"
+ANR_RECORD = "nr_fg_install.json"
 PROXIES = (*opti.PROXY_DLL_BACKUPS, "d3d12.dll", "nvngx.dll", "OptiScaler.dll")
 
 
@@ -36,6 +40,8 @@ def opti_was_here(directory: Path) -> bool:
     it kept aside as <name>.b."""
     d = Path(directory)
     if any((d / name).is_file() for name in OPTI_OWN_FILES) or any((d / name).is_dir() for name in OPTI_DIRS):
+        return True
+    if (d / OPTI_FOLDER).is_dir() and not (d / OPTI_FOLDER / ANR_RECORD).exists():
         return True
     if any((d / name).is_file() and _contains(d / name, b"OptiScaler") for name in PROXIES):
         return True
@@ -98,6 +104,9 @@ def _sweep_opti(d: Path, fgmod: Path | None) -> list[str]:
         if (d / name).is_dir():
             shutil.rmtree(d / name, ignore_errors=True)
             done.append(f"{name} removed")
+    if (d / OPTI_FOLDER).is_dir() and not (d / OPTI_FOLDER / ANR_RECORD).exists():
+        shutil.rmtree(d / OPTI_FOLDER, ignore_errors=True)
+        done.append(f"{OPTI_FOLDER} folder removed")
     return done
 
 

@@ -1,0 +1,15 @@
+{
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "multifg",
+      "runtime": "nodejs22"
+    }
+  ],
+  "firestore": [
+    {
+      "database": "multifg",
+      "rules": "firestore.rules"
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+name: Install count backend
+
+# Deploys telemetry/ (Cloud Functions + Firestore rules, database "multifg") to Firebase project steamstats-b40dd.
+# Needs the FIREBASE_SERVICE_ACCOUNT repository secret (a service account's JSON key); without it the job is skipped.
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["telemetry/**", ".github/workflows/telemetry.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: telemetry-deploy
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: telemetry/functions
+      - run: npm test
+        working-directory: telemetry/functions
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      PROJECT: steamstats-b40dd
+    steps:
+      - name: Check for the service account secret
+        id: key
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -n "$KEY" ]; then echo "has=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::FIREBASE_SERVICE_ACCOUNT isn't set, so nothing was deployed."; fi
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.has == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.key.outputs.has == 'true'
+        with:
+          node-version: 22
+      # gcloud is preinstalled on GitHub's Ubuntu runners; the key goes to a temp file, removed at the end
+      - name: Sign in with the service account
+        if: steps.key.outputs.has == 'true'
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          key_file="$RUNNER_TEMP/firebase-key.json"
+          printf '%s' "$KEY" > "$key_file"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$key_file" >> "$GITHUB_ENV"
+          gcloud auth activate-service-account --key-file="$key_file" --quiet
+      - name: Create the multifg Firestore database if it's missing
+        if: steps.key.outputs.has == 'true'
+        run: |
+          gcloud services enable firestore.googleapis.com --project "$PROJECT" \
+            || echo "::warning::Couldn't enable the Firestore API (it's usually already on in a Firebase project)"
+          gcloud firestore databases describe --database=multifg --project "$PROJECT" >/dev/null 2>&1 \
+            || gcloud firestore databases create --database=multifg --location=europe-west2 --project "$PROJECT"
+      - name: TTL policies (removed installs at purge_at, idle sharing keys at expire_at)
+        if: steps.key.outputs.has == 'true'
+        run: |
+          gcloud firestore fields ttls update purge_at --collection-group=installs --database=multifg \
+            --enable-ttl --async --project "$PROJECT" --quiet || echo "::warning::TTL policy not changed (it may already be on)"
+          gcloud firestore fields ttls update expire_at --collection-group=fps_sharers --database=multifg \
+            --enable-ttl --async --project "$PROJECT" --quiet || echo "::warning::fps_sharers TTL not changed (it may already be on)"
+      - run: npm ci
+        if: steps.key.outputs.has == 'true'
+        working-directory: telemetry/functions
+      # only this codebase's functions and the multifg database's rules: the project's other functions and its
+      # default database are left alone
+      - name: Deploy
+        if: steps.key.outputs.has == 'true'
+        working-directory: telemetry
+        run: npx -y firebase-tools@14 deploy --only functions:multifg,firestore:multifg --project "$PROJECT" --force --non-interactive
+      - name: Remove the key file
+        if: always() && steps.key.outputs.has == 'true'
+        run: rm -f "$RUNNER_TEMP/firebase-key.json"
