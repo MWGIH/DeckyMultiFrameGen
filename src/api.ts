@@ -431,6 +431,7 @@ export type Fsr4Game = {
   found?: boolean;
   ffx_dll?: string | null;
   anticheat?: boolean;
+  ffx_by_amd?: boolean | null; // false: FidelityFX DLL not signed by AMD, FSR 4 probably fails (FSR4 Injector 1.3.0+)
   enabled?: boolean;
   verdict?: "ok" | "unused" | "failed" | "unknown" | null;
   reason?: string | null;
@@ -485,6 +486,7 @@ export const fsr4CompatibleGames = callable<
       name: string;
       ffx_dll: string;
       anticheat: boolean;
+      ffx_by_amd?: boolean | null;
       enabled: boolean;
     }[];
   }
