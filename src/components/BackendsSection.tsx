@@ -28,6 +28,7 @@ import { UpdatesCheck, updateAll, type UpdateRefresh } from "./UpdatesCheck";
 import { installMako, uninstallMako } from "../mako/api/makoApi";
 import { toaster } from "@decky/api";
 import { promptRestart } from "../restartPrompt";
+import { InstallCountToggle } from "./InstallCount";
 import { rememberUpdates, useAvailableUpdates } from "../dailyUpdateCheck";
 import { ProgressRow } from "./ProgressRow";
 import { backendProgress, jobRunning, type BatchName, type UpdateJobs } from "../updateProgress";
@@ -318,6 +319,7 @@ export function BackendsSection(props: Props) {
           </div>
         ))
       )}
+      <InstallCountToggle />
     </PanelSection>
   );
 }
