@@ -86,6 +86,9 @@ const SETUP: Record<GameChoice, [string, string]> = {
   anrfg: ["game's own", "ANR FG (only while DLSS FG is on in the game)"],
 };
 
+// a Use choice's name without its note, e.g. "FSR4 Injector + MAKO"
+export const choiceLabel = (c: GameChoice) => CHOICE_LABELS[c].replace(/ \(.*\)$/, "");
+
 function setupSummary(choice: GameChoice, running: boolean): string {
   const [up, fg] = SETUP[choice] ?? ["", ""];
   const line =

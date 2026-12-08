@@ -1,10 +1,10 @@
 import { Navigation } from "@decky/ui";
 
-// The full-screen settings page: what's needed rarely or takes room (backends, a game's backend options, all of
-// MAKO's settings, debug), so the Quick Access Menu keeps to the game, Use and FPS
+// The full-screen settings page: what's needed rarely or takes room (backends, a game's backend options, its FPS
+// results, all of MAKO's settings, debug), so the Quick Access Menu keeps to the game, Use and FPS
 export const SETTINGS_ROUTE = "/multifg-settings";
 
-export type SettingsTab = "game" | "mako" | "backends" | "debug";
+export type SettingsTab = "game" | "fps" | "mako" | "backends" | "debug";
 
 // what the page opens on: the tab, and the game the Quick Access Menu was showing (the library page that picked it
 // is no longer open once the settings page is)

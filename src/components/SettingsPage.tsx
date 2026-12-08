@@ -4,6 +4,8 @@ import { getBackends, getGame, logError, type Backend, type GameDetail } from ".
 import { BackendsSection } from "./BackendsSection";
 import { DebugSection } from "./DebugSection";
 import { GamePanels, hasGamePanels } from "./GamePanels";
+import { FpsCompare } from "./FpsLine";
+import { choiceLabel } from "./GameSection";
 import { useSharedStatus } from "../sharedStatus";
 import { Content as MakoContent } from "../mako/components/Content";
 import { settingsOpening, type SettingsTab } from "../settingsPage";
@@ -96,6 +98,15 @@ export function SettingsPage() {
         autoFocusContents
         tabs={[
           { id: "game", title: "Game options", content: gameTab },
+          {
+            id: "fps",
+            title: "FPS results",
+            content: appid ? (
+              <FpsCompare appid={appid} choice={choice} label={choiceLabel} />
+            ) : (
+              note("No game selected", "Open a game in your library, or pick one in the Quick Access Menu.")
+            ),
+          },
           { id: "mako", title: "MAKO", content: <MakoContent variant="full" /> },
           {
             id: "backends",
