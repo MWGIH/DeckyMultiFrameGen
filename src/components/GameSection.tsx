@@ -474,11 +474,11 @@ export function GameSection({
           ) : (
             useRows
           )}
-          {detail?.ok && detail.installed && hasGamePanels(detail.backend) && (
+          {detail?.ok && detail.installed && (
             <PanelSectionRow>
               <ButtonItem
                 layout="below"
-                description={`${gamePanelsAbout(detail.backend)} On the settings page.`}
+                description={`Frame gen set in the game${hasGamePanels(detail.backend) ? `; ${gamePanelsAbout(detail.backend)}` : "."} On the settings page.`}
                 onClick={() => openSettings("game", selected.appid, name)}
               >
                 Game options

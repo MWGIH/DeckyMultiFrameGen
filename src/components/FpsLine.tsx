@@ -102,6 +102,7 @@ export function FpsLine({
       clearInterval(id);
     };
   }, [appid, reload, visible]);
+  useEffect(() => setStatus(null), [appid]);
   const [sharing, setSharing] = useState<FpsSharing | null>(null);
   const [community, setCommunity] = useState<CommunityFps | null>(null);
   useEffect(() => {
@@ -122,20 +123,6 @@ export function FpsLine({
       cancelled = true;
     };
   }, [appid, sharing?.community]);
-  const [detected, setDetected] = useState<IngameDetected | null>(null);
-  useEffect(() => {
-    setStatus(null);
-    setDetected(null);
-    let cancelled = false;
-    detectIngameFg(appid)
-      .then((d) => {
-        if (!cancelled) setDetected(d);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [appid]);
   if (!status || hidden) return <>{children}</>;
 
   const device = status.device ? ` · ${status.device}` : "";
@@ -185,32 +172,9 @@ export function FpsLine({
     about = `Play the game for a minute or more with this option and the average shows here.${device}`;
   }
 
-  const found = status.ingame_detected ?? detected;
-  const shortFile = (f: string) => f.split("/").slice(-2).join("/");
-  const hitText = (hits: IngameDetected["hits"]) =>
-    hits
-      .slice(0, 4)
-      .map((h) => `${h.key} = ${h.value || "(empty)"} (${shortFile(h.file)})`)
-      .join("; ");
-  const settingHits = found?.hits.filter((h) => !h.info) ?? [];
-  const infoHits = found?.hits.filter((h) => h.info) ?? [];
-  const foundText = !found
-    ? "Searching the game's settings files…"
-    : `${settingHits.length ? `Found in its settings: ${hitText(settingHits)}.` : "No frame gen setting found in its settings files."}${
-        infoHits.length ? ` Not used (they say what the game supports): ${hitText(infoHits)}.` : ""
-      }`;
-  const autoLabel = `From the game's settings${found?.guess ? `: ${found.guess}` : found ? ": not found" : ""}`;
-  const options = [{ data: "", label: autoLabel }].concat(
-    status.ingame_fg_options.map((o) => ({ data: o, label: o })),
-  );
-  const pickIngame = (value: string) =>
-    setIngameFg(appid, value)
-      .then(() => setReload((n) => n + 1))
-      .catch(() => {});
-
   const info = [
     about,
-    `Frame gen set in the game: the game's own frame generation, saved with the FPS result. ${foundText} If that's wrong, pick what you set in the game.`,
+    "Frame gen set in the game (Settings, Game options): the game's own frame generation, saved with the FPS result.",
     `Measure FPS: ${MEASURE_INFO}`,
     `Share FPS results: ${SHARE_DESCRIPTION}`,
     `Show community FPS: ${COMMUNITY_INFO}`,
@@ -293,14 +257,6 @@ export function FpsLine({
           }
         />
       </PanelSectionRow>
-      <PanelSectionRow>
-        <BelowDropdown
-          label="Frame gen set in the game"
-          rgOptions={options}
-          selectedOption={status.ingame_fg}
-          onChange={(o) => pickIngame(String(o.data))}
-        />
-      </PanelSectionRow>
     </>
   );
 }
@@ -361,5 +317,66 @@ export function FpsCompare({
         </PanelSectionRow>
       ))}
     </PanelSection>
+  );
+}
+
+// The settings page's Game options tab: the game's own frame generation, as set in the game (the plugin can't read
+// in-game settings, so it's guessed from the game's settings files unless picked here), saved with the FPS result
+export function IngameFgPicker({ appid }: { appid: string }) {
+  const [status, setStatus] = useState<FpsStatus | null>(null);
+  const [detected, setDetected] = useState<IngameDetected | null>(null);
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    fpsStatus(appid)
+      .then((s) => !cancelled && setStatus(s))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [appid, reload]);
+  useEffect(() => {
+    let cancelled = false;
+    detectIngameFg(appid)
+      .then((d) => !cancelled && setDetected(d))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [appid]);
+  if (!status) return null;
+  const found = status.ingame_detected ?? detected;
+  const shortFile = (f: string) => f.split("/").slice(-2).join("/");
+  const hitText = (hits: IngameDetected["hits"]) =>
+    hits
+      .slice(0, 4)
+      .map((h) => `${h.key} = ${h.value || "(empty)"} (${shortFile(h.file)})`)
+      .join("; ");
+  const settingHits = found?.hits.filter((h) => !h.info) ?? [];
+  const infoHits = found?.hits.filter((h) => h.info) ?? [];
+  const foundText = !found
+    ? "Searching the game's settings files…"
+    : `${settingHits.length ? `Found in its settings: ${hitText(settingHits)}.` : "No frame gen setting found in its settings files."}${
+        infoHits.length ? ` Not used (they say what the game supports): ${hitText(infoHits)}.` : ""
+      }`;
+  const autoLabel = `From the game's settings${found?.guess ? `: ${found.guess}` : found ? ": not found" : ""}`;
+  const options = [{ data: "", label: autoLabel }].concat(
+    status.ingame_fg_options.map((o) => ({ data: o, label: o })),
+  );
+  const pickIngame = (value: string) =>
+    setIngameFg(appid, value)
+      .then(() => setReload((n) => n + 1))
+      .catch(() => {});
+
+  return (
+    <PanelSectionRow>
+      <BelowDropdown
+        label="Frame gen set in the game"
+        description={`The game's own frame generation, saved with the FPS result. ${foundText} If that's wrong, pick what you set in the game.`}
+        rgOptions={options}
+        selectedOption={status.ingame_fg}
+        onChange={(o) => pickIngame(String(o.data))}
+      />
+    </PanelSectionRow>
   );
 }

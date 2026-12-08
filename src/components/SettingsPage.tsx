@@ -4,7 +4,7 @@ import { getBackends, getGame, logError, type Backend, type GameDetail } from ".
 import { BackendsSection } from "./BackendsSection";
 import { DebugSection } from "./DebugSection";
 import { GamePanels, hasGamePanels } from "./GamePanels";
-import { FpsCompare } from "./FpsLine";
+import { FpsCompare, IngameFgPicker } from "./FpsLine";
 import { choiceLabel } from "./GameSection";
 import { useSharedStatus } from "../sharedStatus";
 import { Content as MakoContent } from "../mako/components/Content";
@@ -60,20 +60,28 @@ export function SettingsPage() {
     ? note("No game selected", "Open a game in your library, or pick one in the Quick Access Menu, then open Game options.")
     : !detail
       ? note(gameName, "Loading…")
-      : !choice || !hasGamePanels(choice)
-        ? note(gameName, "This game isn't set to a method with options of its own. Change Use in the Quick Access Menu.")
-        : (
-            <>
-              <PanelSection title={gameName}>
-                {running && (
-                  <PanelSectionRow>
-                    <Field
-                      label="⚠️ The game is running"
-                      description="Changes that swap the game's files wait until it's closed."
-                    />
-                  </PanelSectionRow>
-                )}
-              </PanelSection>
+      : (
+          <>
+            <PanelSection title={gameName}>
+              {running && choice && hasGamePanels(choice) && (
+                <PanelSectionRow>
+                  <Field
+                    label="⚠️ The game is running"
+                    description="Changes that swap the game's files wait until it's closed."
+                  />
+                </PanelSectionRow>
+              )}
+              <IngameFgPicker appid={appid} />
+              {(!choice || !hasGamePanels(choice)) && (
+                <PanelSectionRow>
+                  <Field
+                    label="No backend options"
+                    description="The game isn't set to a method with options of its own. Change Use in the Quick Access Menu."
+                  />
+                </PanelSectionRow>
+              )}
+            </PanelSection>
+            {choice && hasGamePanels(choice) && (
               <GamePanels
                 appid={appid}
                 choice={choice}
@@ -86,8 +94,9 @@ export function SettingsPage() {
                 optiChanged={optiChanged}
                 onOptiChange={() => setOptiChanged((n) => n + 1)}
               />
-            </>
-          );
+            )}
+          </>
+        );
 
   return (
     // below Steam's header bar, filling the rest of the screen
