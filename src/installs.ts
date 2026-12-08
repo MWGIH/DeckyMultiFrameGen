@@ -49,7 +49,7 @@ export function finishInstall(b: {
   const parts: string[] = [];
   if (ok.length) parts.push(`${joinNames(ok)} ${ok.length > 1 ? "are" : "is"} installed.`);
   const notOk = b.names.filter((n) => b.failed.includes(n));
-  if (notOk.length) parts.push(`${joinNames(notOk)} didn't install: show backends for what went wrong.`);
+  if (notOk.length) parts.push(`${joinNames(notOk)} didn't install: open Settings, Backends, for what went wrong.`);
   if (b.startFailed?.length) parts.push(`Couldn't install ${b.startFailed.join("; ")}.`);
   if (parts.length) toaster.toast({ title: "MultiFrameGen", body: parts.join(" ") });
   const restart = ok.filter((n) => n === "MAKO" || (n === "HelixSR" && b.helixBuild !== false));

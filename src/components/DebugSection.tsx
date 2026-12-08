@@ -121,12 +121,16 @@ export function DebugSection({
   appid,
   choice,
   helix,
+  alwaysShown = false,
 }: {
   appid: string | null;
   choice: GameChoice | null;
   helix: HelixStatus | null;
+  // on the settings page's Debug tab: no switch to show it
+  alwaysShown?: boolean;
 }) {
-  const [shown, setShownState] = useState(readShown);
+  const [shownState, setShownState] = useState(readShown);
+  const shown = alwaysShown || shownState;
   const [showAll, setShowAll] = useShowAll();
   const setShown = (on: boolean) => {
     setShownState(on);
@@ -143,14 +147,14 @@ export function DebugSection({
   const gameDebug = !!appid;
   return (
     <PanelSection title="Debug">
-      <PanelSectionRow>
+      {!alwaysShown && <PanelSectionRow>
         <ToggleField
           label="Show debug options"
           description={shown ? undefined : "Show all Use options, the game's upscaler files, and logs."}
           checked={shown}
           onChange={setShown}
         />
-      </PanelSectionRow>
+      </PanelSectionRow>}
       {shown && appid && (
         <PanelSectionRow>
           <ToggleField
