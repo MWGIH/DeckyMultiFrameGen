@@ -150,6 +150,20 @@ class ANRFGTests(unittest.TestCase):
         self.assertFalse((self.exe_dir / "OptiScaler").exists())
         self.assertFalse(mod.exists())
 
+    def test_optiscaler_start_up_message_hidden_by_default(self):
+        unpack_release(self.anr)
+        ini = self.exe_dir / "OptiScaler.ini"
+        run(self.plugin.set_game_backend("3000", "anrfg", ""))
+        self.assertTrue(run(self.plugin.get_hide_opti_splash()))
+        self.assertIn("[Menu]\nDisableSplash=true", ini.read_text())
+        r = run(self.plugin.set_hide_opti_splash(False))   # shown again: back to OptiScaler's default
+        self.assertEqual((r["on"], r["games"]), (False, 1))
+        self.assertIn("DisableSplash=auto", ini.read_text())
+        self.assertFalse(run(self.plugin.get_hide_opti_splash()))
+        run(self.plugin.set_hide_opti_splash(True))
+        main._anr_refresh_games()   # an update writes ANR's own OptiScaler.ini again
+        self.assertIn("DisableSplash=true", ini.read_text())
+
     def test_with_helixsr_needs_hlx_fsr4(self):
         unpack_release(self.anr)
         rel = self.home / "HelixSR" / "v1.9.3"

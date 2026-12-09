@@ -589,6 +589,34 @@ def _add_helix_to_anr(appid: str) -> dict:
     return helix_opti.install(HELIXSR.release_dir(tag), target, tag, HELIXSR.hlx_dll(tag))
 
 
+async def _apply_splash(appid: str) -> int:
+    """The Hide OptiScaler's start-up message switch, in every OptiScaler.ini the game has from the plugin: Decky
+    Framegen's OptiScaler, ANR FG's, and HelixSR Scaler's (next to the game's .exe). Returns how many were set."""
+    hide = SETTINGS.hide_opti_splash()
+    targets = {await _opti_target(appid), SETTINGS.game_value(appid, "anr_dir")}
+    game = OPTISCALER._game_record(appid)
+    if game and Path(game["install_path"]).is_dir():
+        try:
+            targets.add(str(OPTISCALER._guess_patch_target(game)[0]))
+        except Exception:
+            pass
+    done = 0
+    for t in targets - {None, ""}:
+        if await asyncio.to_thread(helix_opti.splash_off, t, hide):
+            done += 1
+    return done
+
+
+async def _apply_splash_all() -> int:
+    done = 0
+    for appid in SETTINGS.load().get("games", {}):
+        try:
+            done += await _apply_splash(appid)
+        except Exception:
+            decky.logger.exception(f"OptiScaler start-up message in {appid}")
+    return done
+
+
 def _anr_target(appid: str) -> str | None:
     """The folder ANR FG is in for the game, else where it would go (the game's .exe folder, as for OptiScaler)."""
     known = SETTINGS.game_value(appid, "anr_dir")
@@ -635,6 +663,8 @@ def _anr_refresh_games() -> int:
                 # its install.sh put its own OptiScaler.ini back: HLX FSR 4 goes into it again
                 if SETTINGS.game_choice(appid) == backends.ANRFG_HELIXSR:
                     _add_helix_to_anr(appid)
+                if SETTINGS.hide_opti_splash():
+                    helix_opti.splash_off(SETTINGS.game_value(appid, "anr_dir"), True)
         except Exception:
             decky.logger.exception(f"ANR FG refresh in {appid}")
     return done
@@ -679,6 +709,8 @@ async def _repatch_updated_games() -> list[str]:
             if result.get("status") == "success":
                 _repatch_failed.pop(appid, None)
                 done.append(game["name"])
+                if SETTINGS.hide_opti_splash():
+                    await _apply_splash(appid)
                 await decky.emit("multifg_game_repatched", game["name"])
             else:
                 _repatch_failed[appid] = time.monotonic()
@@ -945,6 +977,8 @@ class Plugin:
             direct = await asyncio.to_thread(_direct_start, appid, backend, now)
             if direct != current_launch_options:
                 cleared["launch_options"] = direct
+        if SETTINGS.hide_opti_splash():
+            await _apply_splash(appid)
         return {"ok": True, "appid": appid, "backend": backend, "helix_in_opti": added, "fsr4": fsr4, "helix": helix,
                 "opti": opti, "anr": anr,
                 "removed": cleared["removed"],
@@ -1051,6 +1085,8 @@ class Plugin:
             direct = await asyncio.to_thread(_direct_start, str(appid), keep, now)
             if direct != (current_launch_options or ""):
                 base = direct
+            if SETTINGS.hide_opti_splash():
+                await _apply_splash(str(appid))
         return {**result, "removed": cleared["removed"], "base_launch_options": base}
 
     async def optiscaler_plain(self, appid: str, on: bool | None = None) -> bool:
@@ -1329,6 +1365,8 @@ class Plugin:
             r = await asyncio.to_thread(_anr_on, appid, current_launch_options or "")
             if r.get("ok") and SETTINGS.game_choice(appid) == backends.ANRFG_HELIXSR:
                 r["helix"] = await asyncio.to_thread(_add_helix_to_anr, appid)
+            if r.get("ok") and SETTINGS.hide_opti_splash():
+                await _apply_splash(appid)
             return r
         except Exception as exc:
             decky.logger.exception("anr_game_on")
@@ -1416,6 +1454,8 @@ class Plugin:
             await _opti_frame_generation_off(str(appid), {})
         if result.get("status") == "success" and {"optiscaler", "helixsr"} <= set(keep.split("+")):
             result["helix_in_opti"] = await _add_helix_to_opti(str(appid))
+        if result.get("status") == "success" and SETTINGS.hide_opti_splash():
+            await _apply_splash(str(appid))
         return {**result, "removed": cleared["removed"]}
 
     async def optiscaler_unpatch_game(self, appid: str) -> dict:
@@ -1432,6 +1472,14 @@ class Plugin:
         return result
 
     # --- updates ---
+
+    async def get_hide_opti_splash(self) -> bool:
+        return SETTINGS.hide_opti_splash()
+
+    async def set_hide_opti_splash(self, on: bool) -> dict:
+        """Hide OptiScaler's start-up message on or off; set in every game's OptiScaler.ini at once."""
+        await asyncio.to_thread(SETTINGS.set_hide_opti_splash, bool(on))
+        return {"ok": True, "on": bool(on), "games": await _apply_splash_all()}
 
     async def get_test_builds(self) -> bool:
         """Whether MultiFrameGen updates from the "test" prerelease instead of its releases."""
@@ -1606,6 +1654,8 @@ class Plugin:
     async def _main(self):
         decky.logger.info("DeckyMultiFrameGen loaded")
         self._update_watch = asyncio.get_event_loop().create_task(_watch_game_updates())
+        # games set up before the start-up message switch (or by hand since) get its setting
+        self._splash = asyncio.get_event_loop().create_task(_apply_splash_all())
         # after a short wait, so the network is up when Steam has just started
         self._install_ping = asyncio.get_event_loop().create_task(_install_ping(INSTALL_PING_DELAY_S))
         try:

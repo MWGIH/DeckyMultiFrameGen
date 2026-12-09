@@ -184,6 +184,20 @@ def frame_generation_off(target_dir: str | Path) -> bool:
     return True
 
 
+def splash_off(target_dir: str | Path, hide: bool) -> bool:
+    """OptiScaler's start-up message ("press Insert for the menu") off (DisableSplash=true) or back to its default in
+    target_dir's OptiScaler.ini. Some games show it again each time they rebuild their swapchain. False when there is no
+    OptiScaler.ini."""
+    p = Path(target_dir) / INI
+    if not p.is_file():
+        return False
+    text = _read(p)
+    new = ini_set(text, "Menu", "DisableSplash", "true" if hide else "auto")
+    if new != text:
+        _write(p, new)
+    return True
+
+
 def opti_logging(target_dir: str | Path, on: bool | None = None) -> bool | None:
     """OptiScaler's log file (off by default) in target_dir's OptiScaler.ini: switched when on is given, then read.
     On, it writes OptiScaler.log next to OptiScaler.ini at the Info level. None when there is no OptiScaler.ini."""
