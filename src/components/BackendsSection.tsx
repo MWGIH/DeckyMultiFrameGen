@@ -28,7 +28,7 @@ import { installMako, uninstallMako } from "../mako/api/makoApi";
 import { toaster, useQuickAccessVisible } from "@decky/api";
 import { promptRestart } from "../restartPrompt";
 import { InstallCountToggle } from "./InstallCount";
-import { rememberUpdates, useAvailableUpdates } from "../dailyUpdateCheck";
+import { checkOnMenuOpen, rememberUpdates, useAvailableUpdates } from "../dailyUpdateCheck";
 import { ProgressRow } from "./ProgressRow";
 import { backendProgress, jobRunning, type BatchName, type UpdateJobs } from "../updateProgress";
 import { FirstRunSetup, InstallMoreButton, showGetStarted, useSetupDone } from "./FirstRunSetup";
@@ -127,13 +127,16 @@ export function BackendsHeader({
     }
   }, [jobs, batch]);
   // the panel stays mounted while the menu is closed: a notice from an earlier check is checked again each time the
-  // menu opens, so an update installed meanwhile (here, on the settings page or by a reload) clears it
+  // menu opens, so an update installed meanwhile (here, on the settings page or by a reload) clears it; with no
+  // notice, it checks for new releases when the last check is over 10 minutes old
   const visible = useQuickAccessVisible();
   useEffect(() => {
-    if (visible && updates.length && !batch && !starting)
+    if (!visible || batch || starting) return;
+    if (updates.length)
       checkUpdates()
         .then(rememberUpdates)
         .catch(() => undefined);
+    else checkOnMenuOpen().catch(() => undefined);
   }, [visible]);
   // a run started elsewhere (Backends' own buttons) still clears the notice when it ends
   const wasRunning = useRef(running);

@@ -8,6 +8,7 @@ const AVAILABLE_KEY = "multifg:availableUpdates"; // the last check's updates, f
 const RESULT_KEY = "multifg:lastUpdateResult"; // the last check's full result, for the rows under Check for updates
 const DAY_MS = 24 * 60 * 60 * 1000;
 const TICK_MS = 60 * 60 * 1000; // looks every hour whether a day has passed since the last check
+const MENU_RECHECK_MS = 10 * 60 * 1000; // opening the quick menu checks again once this long has passed
 
 function read(key: string): string | null {
   try {
@@ -120,6 +121,15 @@ async function checkIfDue(force = false) {
     body: `${key}. Open MultiFrameGen and press Update now.`,
     duration: 10000,
   });
+}
+
+// The quick menu opened: checks again when the last check is over MENU_RECHECK_MS old, so a release (or test build)
+// published since Steam started shows without waiting a day. Every check reads github.com's release downloads and
+// pages (cached), not the hourly-limited API, so this stays cheap.
+export async function checkOnMenuOpen(): Promise<void> {
+  const last = Number(read(LAST_KEY) ?? 0);
+  if (Date.now() - last < MENU_RECHECK_MS) return;
+  return checkIfDue(true);
 }
 
 // Started once when the plugin loads; returns the function that stops it
