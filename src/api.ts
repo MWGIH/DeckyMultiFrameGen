@@ -598,6 +598,9 @@ export type FpsSummary = {
   choice: GameChoice;
   fg: string; // frame generation it ran with, e.g. "MAKO 2x"; "" when none is known
   avg_fps: number | null;
+  avg_ms?: number | null; // average frame time (1000 / avg_fps); missing in results saved before 1.18.3
+  low1_ms?: number | null; // 99th percentile frame time: the slowest 1% of frames take at least this
+  low1_fps?: number | null; // 1000 / low1_ms
   counted_s: number;
   ignored_s: number;
   warmup_s: number;
@@ -638,7 +641,15 @@ export const setInstallNoticeSeen = callable<[], void>("set_install_notice_seen"
 
 // FPS sharing and community FPS (py_modules/multifg/telemetry.py), both off unless switched on
 export type FpsSharing = { share: boolean; community: boolean };
-export type CommunityResult = { choice: GameChoice; fg: string; device: string; count: number; avg: number };
+export type CommunityResult = {
+  choice: GameChoice;
+  fg: string;
+  device: string;
+  count: number;
+  avg: number;
+  low1?: number; // average 1% low FPS, once at least 3 shared results have one (1.18.3 and later)
+  low_count?: number;
+};
 export type CommunityFps = { results: CommunityResult[]; error: string; off?: boolean; needs_share?: boolean };
 export const getFpsSharing = callable<[], FpsSharing>("get_fps_sharing");
 export const setFpsShare = callable<[on: boolean], FpsSharing>("set_fps_share");

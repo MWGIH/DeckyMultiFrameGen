@@ -2,7 +2,7 @@
 //   installs/{install_id}  one record per install: version, channel, device, os, first_seen, updated_at, removed,
 //                          and once removed: removed_at, reason, purge_at (a TTL policy deletes it at purge_at)
 //   removals/{YYYY-MM}     disabled / uninstalled counts, no IDs, kept after the records are purged
-//   fps_reports/{auto}     one shared FPS result each (Share FPS results): appid, choice, fg, avg_fps, counted_s, device,
+//   fps_reports/{auto}     one shared FPS result each (Share FPS results): appid, choice, fg, avg_fps, low1_fps (1.18.3+), counted_s, device,
 //                          version, received_at; no install ID
 //   fps_games/{appid}      community totals per game: results[`${choice}|${fg}|${device}`] = {choice, fg, device,
 //                          count, sum, avg}; the only thing the Firestore rules let signed-in app users read
@@ -122,11 +122,15 @@ exports.fps = onRequest(OPTS, async (req, res) => {
     const old = (doc.exists && (doc.get("results") || {})[key]) || { count: 0, sum: 0 };
     const count = old.count + 1;
     const sum = Math.round((old.sum + r.avg_fps) * 10) / 10;
+    // 1% low: only results from 1.18.3 on carry it, so it has its own count
+    const lowCount = (old.low_count || 0) + (r.low1_fps != null ? 1 : 0);
+    const lowSum = Math.round(((old.low_sum || 0) + (r.low1_fps || 0)) * 10) / 10;
+    const low = lowCount ? { low_count: lowCount, low_sum: lowSum, low_avg: Math.round((lowSum / lowCount) * 10) / 10 } : {};
     // set with merge takes the nested key as it is (choices hold "+" and frame gen labels spaces)
     tx.set(game, {
       appid: r.appid,
       updated_at: now,
-      results: { [key]: { choice: r.choice, fg: r.fg, device: r.device, count, sum, avg: Math.round((sum / count) * 10) / 10 } },
+      results: { [key]: { choice: r.choice, fg: r.fg, device: r.device, count, sum, avg: Math.round((sum / count) * 10) / 10, ...low } },
     }, { merge: true });
     tx.create(db.collection("fps_reports").doc(), { ...r, received_at: now });
     tx.set(db.collection("fps_sharers").doc(shareKey), { expire_at: sharerExpiry() });
@@ -145,7 +149,10 @@ exports.community = onRequest(OPTS, async (req, res) => {
   const doc = await db.collection("fps_games").doc(q.appid).get();
   const results = Object.values((doc.exists && doc.get("results")) || {})
     .filter((r) => r.count >= MIN_REPORTS && (!q.device || r.device === q.device))
-    .map(({ choice, fg, device, count, avg }) => ({ choice, fg, device, count, avg }))
+    .map(({ choice, fg, device, count, avg, low_count, low_avg }) => ({
+      choice, fg, device, count, avg,
+      ...(low_count >= MIN_REPORTS ? { low1: low_avg, low_count } : {}),
+    }))
     .sort((a, b) => b.avg - a.avg);
   res.set("Cache-Control", "private, max-age=3600").json({ appid: q.appid, results });
 });

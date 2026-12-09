@@ -306,7 +306,7 @@ uninstalling the plugin marks this device's record as removed, and the record is
 
 FPS results stay on your device unless you turn on **Share FPS results** (under the FPS line). Then, after each game
 session with at least 2 minutes of gameplay counted, it shares: the Steam game (its app ID), the Use option and frame
-gen setting (for example "OptiScaler + MAKO 2x"), the average FPS, your device type and the plugin version. There's no
+gen setting (for example "OptiScaler + MAKO 2x"), the average and 1% low FPS, your device type and the plugin version. There's no
 install ID, no Steam account, no settings, and no non-Steam games (their names can be personal), so results can't be
 linked back to you or to each other. Your device also gets a random sharing key with its first result: it's never
 stored with the results and only lets it read community results, and it's deleted when you turn sharing off (or

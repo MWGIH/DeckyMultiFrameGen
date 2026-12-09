@@ -43,17 +43,27 @@ function ignoredText(s: FpsSummary): string {
   return `${duration(s.ignored_s)} left out (${why.join(", ")})`;
 }
 
+// Frame times: the average restates the FPS (1000 / FPS); the 1% low says how smooth it was
+export const pacingText = (s: FpsSummary | undefined | null): string => {
+  if (!s || s.avg_ms == null) return "";
+  const low = s.low1_ms != null && s.low1_fps != null ? ` · 1% low ${s.low1_fps} FPS (${s.low1_ms} ms)` : "";
+  return `Frame time ${s.avg_ms} ms${low}`;
+};
+
+const PACING_INFO =
+  "Frame time is how long each frame stays on screen: the average is 1000 / FPS. The 1% low is the frame time the slowest 1% of frames reach, shown as FPS too: the closer it is to the average, the smoother the game feels. A big gap means stutter. Frame times are of frames on screen, generated frames included, so they show pacing, not input latency.";
+
 const fgText = (s: FpsSummary) => `Frame gen: ${s.fg || "none known"}.`;
 
 export const SHARE_DESCRIPTION =
-  "Shares the average FPS MultiFrameGen measures in Steam games, with the Use option, frame gen setting and device " +
+  "Shares the average and 1% low FPS MultiFrameGen measures in Steam games, with the Use option, frame gen setting and device " +
   "type. Turn this on to see what others get with the same game and device.";
 
 // a community result for the same Use choice and frame gen as a local one
 const communityFor = (results: CommunityResult[], choice: GameChoice, fg: string) =>
   results.find((r) => r.choice === choice && (r.fg || "") === (fg || ""));
 const communityText = (r: CommunityResult | undefined) =>
-  r ? ` Community: ${r.avg} FPS (${r.count} reports).` : "";
+  r ? ` Community: ${r.avg} FPS${r.low1 != null ? `, 1% low ${r.low1}` : ""} (${r.count} reports).` : "";
 
 const MEASURE_INFO =
   "Measures the running game's FPS and reads its frame gen settings. Switch it off to check it doesn't cost " +
@@ -139,9 +149,11 @@ export function FpsLine({
     : "";
 
   let title: string | null = null;
+  let pacing = "";
   let about = "";
   if (!status.capture && !(running && status.live)) {
     title = last ? `Average output FPS: ${last.avg_fps} (measuring is off)` : null;
+    pacing = pacingText(last);
     about = last ? `Last session with ${label(choice)}. ${fgText(last)}${othersText}${device}` : "";
   } else if (running && status.live) {
     const s = status.live;
@@ -159,10 +171,12 @@ export function FpsLine({
       about = `The first ${duration(30)} after the game starts and loading screens are left out.${now} ${s.fg ? fgText(s) : "Frame gen is checked after that."}${device}`;
     } else {
       title = `Average output FPS: ${s.avg_fps}`;
+      pacing = pacingText(s);
       about = `This session so far (since frame gen last changed): ${duration(s.counted_s)} counted, ${ignoredText(s)}. ${fgText(s)} Counts every frame on screen, generated frames included.${device}`;
     }
   } else if (last) {
     title = `Average output FPS: ${last.avg_fps}`;
+    pacing = pacingText(last);
     about = `Last session with ${label(choice)}: ${duration(last.counted_s)} counted, ${ignoredText(last)}. ${fgText(last)}${communityText(communityFor(communityResults, last.choice, last.fg))} Counts every frame on screen, generated frames included.${othersText}${device}`;
   } else if (others.length) {
     title = "Average output FPS: not measured with this option yet";
@@ -174,6 +188,7 @@ export function FpsLine({
 
   const info = [
     about,
+    pacing ? `${pacing}. ${PACING_INFO}` : PACING_INFO,
     "Frame gen set in the game (Settings, Game options): the game's own frame generation, saved with the FPS result.",
     `Measure FPS: ${MEASURE_INFO}`,
     `Share FPS results: ${SHARE_DESCRIPTION}`,
@@ -186,7 +201,7 @@ export function FpsLine({
     <>
       {title && (
         <PanelSectionRow>
-          <InfoField label={title} info={info} infoTitle="Average output FPS" />
+          <InfoField label={title} description={pacing || undefined} info={info} infoTitle="Average output FPS" />
         </PanelSectionRow>
       )}
       {children}
@@ -220,7 +235,7 @@ export function FpsLine({
               communityResults.length
                 ? communityResults
                     .slice(0, 6)
-                    .map((r) => `${r.avg} FPS · ${label(r.choice)}${r.fg ? ` (${r.fg})` : ""} · ${r.count} reports`)
+                    .map((r) => `${r.avg} FPS${r.low1 != null ? ` (1% low ${r.low1})` : ""} · ${label(r.choice)}${r.fg ? ` (${r.fg})` : ""} · ${r.count} reports`)
                     .join("\n")
                 : community.needs_share
                   ? "Community results show after this device shares its first result: play a Steam game for 2 minutes or more, then close it."
@@ -312,7 +327,7 @@ export function FpsCompare({
         <PanelSectionRow key={`${s.choice}|${s.fg}`}>
           <Field
             label={`${s.avg_fps} FPS · ${label(s.choice)}${s === last ? " (current)" : ""}`}
-            description={`Frame gen: ${s.fg || "none known"}.${communityText(communityFor(communityResults, s.choice, s.fg))} ${duration(s.counted_s)} counted, ${ignoredText(s)}. ${when(s.started)}`}
+            description={`${pacingText(s) ? `${pacingText(s)}. ` : ""}Frame gen: ${s.fg || "none known"}.${communityText(communityFor(communityResults, s.choice, s.fg))} ${duration(s.counted_s)} counted, ${ignoredText(s)}. ${when(s.started)}`}
           />
         </PanelSectionRow>
       ))}

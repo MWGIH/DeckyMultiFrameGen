@@ -134,6 +134,12 @@ class FpsSharingTest(unittest.TestCase):
                                                "avg_fps": 72.0, "counted_s": 600, "device": "Steam Deck OLED",
                                                "version": "1.16.0"})])
 
+    def test_shares_one_percent_low(self):
+        report = telemetry.fps_report({**SESSION, "low1_fps": 41.04, "low1_ms": 24.4}, "Deck", "1.18.3")
+        self.assertEqual(report["low1_fps"], 41.0)
+        self.assertNotIn("low1_ms", report)
+        self.assertNotIn("low1_fps", telemetry.fps_report({**SESSION, "low1_fps": None}, "Deck", "1.18.3"))
+
     def test_skips_non_steam_and_short_sessions(self):
         self.assertIsNone(telemetry.fps_report({**SESSION, "appid": "3000000000"}, "Deck", "1.16.0"))
         self.assertIsNone(telemetry.fps_report({**SESSION, "counted_s": 30}, "Deck", "1.16.0"))

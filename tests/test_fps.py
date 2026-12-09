@@ -64,6 +64,18 @@ class SummarizeTests(unittest.TestCase):
         self.assertEqual(s["ignored_s"], 30.0)
         self.assertEqual(s["avg_fps"], 45.0)
 
+    def test_no_frame_times_no_low(self):
+        s = fps.summarize(windows([(45, 60)]))
+        self.assertEqual(s["avg_ms"], 22.2)
+        self.assertIsNone(s["low1_ms"])
+
+    def test_menu_frame_times_left_out(self):
+        w = [(t, f, sec, [1000 / 90] * 90) if f == 90 else (t, f, sec, [1000 / 35] * 35)
+             for t, f, sec in windows([(90, 120), (35, 300)])]
+        s = fps.summarize(w)
+        self.assertTrue(s["menus_left_out"])
+        self.assertEqual(s["low1_fps"], 35.0)
+
     def test_nothing_counted(self):
         self.assertIsNone(fps.summarize(windows([(60, 10)], start=0))["avg_fps"])
 
@@ -76,14 +88,39 @@ class SessionTests(unittest.TestCase):
             t += 0.025
             s.add(0.025, at=t)
         s._close()
-        self.assertEqual(sum(f for _, f, _ in s.windows), 100)
-        self.assertAlmostEqual(sum(x for _, _, x in s.windows), 2.5)
+        self.assertEqual(sum(w[1] for w in s.windows), 100)
+        self.assertAlmostEqual(sum(w[2] for w in s.windows), 2.5)
+        self.assertEqual(sum(len(w[3]) for w in s.windows), 100)
+
+    def test_one_percent_low_from_frame_times(self):
+        # 60 s after the warm-up at 60 FPS, with a 50 ms hitch every 50th frame (2% of frames)
+        s = fps.Session("1", "optiscaler", now=0)
+        t, n = 0.0, 0
+        while t < fps.WARMUP_S + 60:
+            n += 1
+            ft = 0.05 if n % 50 == 0 else 1 / 60
+            t += ft
+            s.add(ft, at=t)
+        out = s.summary()
+        self.assertEqual(out["low1_ms"], 50.0)
+        self.assertEqual(out["low1_fps"], 20.0)
+        self.assertAlmostEqual(out["avg_ms"], 1000 / out["avg_fps"], delta=0.2)
+
+    def test_smooth_game_low_matches_average(self):
+        s = fps.Session("1", "optiscaler", now=0)
+        t = 0.0
+        while t < fps.WARMUP_S + 60:
+            t += 0.025
+            s.add(0.025, at=t)
+        out = s.summary()
+        self.assertEqual(out["low1_ms"], 25.0)
+        self.assertEqual(out["low1_fps"], 40.0)
 
     def test_sampled_window_stands_for_its_interval(self):
         s = fps.Session("1", "none", now=0)
         closed = [s.add(0.025, at=i * 0.025, weight=5) for i in range(40)]
         self.assertEqual(closed.count(True), 1)
-        _, frames, secs = s.windows[0]
+        _, frames, secs, _ = s.windows[0]
         self.assertAlmostEqual(frames / secs, 40.0)
         self.assertAlmostEqual(secs, 5.0)
 
@@ -97,7 +134,7 @@ class SessionTests(unittest.TestCase):
         s = fps.Session("1", "none", now=0)
         s.add(0.02, at=1)
         s.add(3.0, at=4)
-        self.assertEqual(s.windows[-1], (4, 1, 3.0))
+        self.assertEqual(s.windows[-1], (4, 1, 3.0, [3000.0]))
 
 
 class MenuTests(unittest.TestCase):
