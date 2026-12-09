@@ -25,7 +25,7 @@ import { HelixSRSetup } from "./HelixSRSetup";
 import { OptiScalerSetup } from "./OptiScaler";
 import { UpdatesCheck, updateAll, type UpdateRefresh } from "./UpdatesCheck";
 import { installMako, uninstallMako } from "../mako/api/makoApi";
-import { toaster } from "@decky/api";
+import { toaster, useQuickAccessVisible } from "@decky/api";
 import { promptRestart } from "../restartPrompt";
 import { InstallCountToggle } from "./InstallCount";
 import { rememberUpdates, useAvailableUpdates } from "../dailyUpdateCheck";
@@ -126,6 +126,15 @@ export function BackendsHeader({
         .catch(() => undefined);
     }
   }, [jobs, batch]);
+  // the panel stays mounted while the menu is closed: a notice from an earlier check is checked again each time the
+  // menu opens, so an update installed meanwhile (here, on the settings page or by a reload) clears it
+  const visible = useQuickAccessVisible();
+  useEffect(() => {
+    if (visible && updates.length && !batch && !starting)
+      checkUpdates()
+        .then(rememberUpdates)
+        .catch(() => undefined);
+  }, [visible]);
   // a run started elsewhere (Backends' own buttons) still clears the notice when it ends
   const wasRunning = useRef(running);
   useEffect(() => {
