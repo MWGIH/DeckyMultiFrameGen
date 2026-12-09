@@ -594,6 +594,9 @@ export type FpsSummary = {
   choice: GameChoice;
   fg: string; // frame generation it ran with, e.g. "MAKO 2x"; "" when none is known
   avg_fps: number | null;
+  avg_ms?: number | null; // average frame time (1000 / avg_fps); missing in results saved before 1.18.3
+  low1_ms?: number | null; // 99th percentile frame time: the slowest 1% of frames take at least this
+  low1_fps?: number | null; // 1000 / low1_ms
   counted_s: number;
   ignored_s: number;
   warmup_s: number;
