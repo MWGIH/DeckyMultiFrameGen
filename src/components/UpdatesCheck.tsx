@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ButtonItem, Field, PanelSectionRow, ToggleField } from "@decky/ui";
-import { toaster, useQuickAccessVisible } from "@decky/api";
+import { toaster } from "@decky/api";
 import {
   checkUpdates,
   fsr4Install,
@@ -179,12 +179,11 @@ export function UpdatesCheck({
     if (u && wasRunning && !jobs.includes("running")) check();
   }, [jobs]);
 
-  // the panel stays mounted while the menu is closed: an earlier result is checked again each time it reopens,
-  // so an update installed meanwhile (or a new release) shows correctly
-  const visible = useQuickAccessVisible();
+  // on the settings page: an earlier result is checked again each time the page opens, so an update installed
+  // meanwhile (or a new release) shows correctly
   useEffect(() => {
-    if (visible && u && !checking) check();
-  }, [visible]);
+    if (u && !checking) check();
+  }, []);
 
   const run = async (
     work: () => Promise<{
