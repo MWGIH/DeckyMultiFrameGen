@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
-import { Field, PanelSection, PanelSectionRow, Router, Tabs } from "@decky/ui";
-import { getBackends, getGame, logError, type Backend, type GameDetail } from "../api";
+import { Field, PanelSection, PanelSectionRow, Router, Tabs, ToggleField } from "@decky/ui";
+import {
+  getBackends,
+  getGame,
+  getHideOptiSplash,
+  logError,
+  setHideOptiSplash,
+  type Backend,
+  type GameDetail,
+} from "../api";
 import { BackendsSection } from "./BackendsSection";
 import { DebugSection } from "./DebugSection";
 import { GamePanels, hasGamePanels } from "./GamePanels";
@@ -11,6 +19,31 @@ import { Content as MakoContent } from "../mako/components/Content";
 import { settingsOpening, type SettingsTab } from "../settingsPage";
 
 const BACKEND_POLL_MS = 5000;
+
+// OptiScaler's "press Insert" message when a game starts: hidden by default (some games show it again and again
+// while playing); one switch for every game
+function OptiSplash() {
+  const [hidden, setHidden] = useState<boolean | null>(null);
+  useEffect(() => {
+    getHideOptiSplash().then(setHidden, () => setHidden(true));
+  }, []);
+  if (hidden === null) return null;
+  return (
+    <PanelSection title="All games">
+      <PanelSectionRow>
+        <ToggleField
+          label="Show OptiScaler's start-up message"
+          description="The “press Insert for the menu” message in games with OptiScaler, ANR FG or HelixSR Scaler. Off by default: some games show it again and again while playing. Insert opens the menu either way."
+          checked={!hidden}
+          onChange={(show) => {
+            setHidden(!show);
+            setHideOptiSplash(!show).catch((e) => logError(`set_hide_opti_splash: ${e}`));
+          }}
+        />
+      </PanelSectionRow>
+    </PanelSection>
+  );
+}
 
 const note = (label: string, description?: string) => (
   <PanelSection>
@@ -106,7 +139,16 @@ export function SettingsPage() {
         onShowTab={(t: string) => setTab(t as SettingsTab)}
         autoFocusContents
         tabs={[
-          { id: "game", title: "Game options", content: gameTab },
+          {
+            id: "game",
+            title: "Game options",
+            content: (
+              <>
+                {gameTab}
+                <OptiSplash />
+              </>
+            ),
+          },
           {
             id: "fps",
             title: "FPS results",
