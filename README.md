@@ -264,7 +264,7 @@ Test builds from other branches are published as the [`test` prerelease](https:/
 With nothing installed yet, the panel opens with **Get started**: **Choose what to install** lists OptiScaler, FSR4
 Injector, HelixSR, MAKO and ANR FG, with what each is for. With HelixSR ticked you're asked whether to build it. The ticked ones are
 installed in one go with one progress bar, and one restart prompt comes at the end if MAKO or a built HelixSR needs it.
-Later, **Install more options** (above Show backends) opens the same list for whatever isn't installed.
+Later, **Install more options** (above Settings) opens the same list for whatever isn't installed.
 
 A game's **Use** list also shows options whose backend isn't installed, marked "(not installed)": picking one installs
 it, then sets the game to it.

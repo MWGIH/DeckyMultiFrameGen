@@ -6,7 +6,6 @@ import {
   PanelSection,
   PanelSectionRow,
   showModal,
-  ToggleField,
 } from "@decky/ui";
 import {
   checkUpdates,
@@ -26,7 +25,7 @@ import { HelixSRSetup } from "./HelixSRSetup";
 import { OptiScalerSetup } from "./OptiScaler";
 import { UpdatesCheck, updateAll, type UpdateRefresh } from "./UpdatesCheck";
 import { installMako, uninstallMako } from "../mako/api/makoApi";
-import { toaster } from "@decky/api";
+import { toaster, useQuickAccessVisible } from "@decky/api";
 import { promptRestart } from "../restartPrompt";
 import { InstallCountToggle } from "./InstallCount";
 import { rememberUpdates, useAvailableUpdates } from "../dailyUpdateCheck";
@@ -54,29 +53,6 @@ type Props = {
   onAnrChange: () => void;
 };
 
-const COLLAPSED_KEY = "multifg:backendsCollapsed";
-
-// Backends start hidden: they're needed rarely, the game comes first
-function readCollapsed(): boolean {
-  try {
-    return localStorage.getItem(COLLAPSED_KEY) !== "0";
-  } catch {
-    return true;
-  }
-}
-
-export function useBackendsCollapsed() {
-  const [collapsed, setCollapsed] = useState(readCollapsed);
-  const toggle = () => {
-    setCollapsed(!collapsed);
-    try {
-      localStorage.setItem(COLLAPSED_KEY, collapsed ? "0" : "1");
-    } catch {
-      // just not remembered
-    }
-  };
-  return [collapsed, toggle] as const;
-}
 
 function usePluginVersion() {
   const [version, setVersion] = useState<string | null>(null);
@@ -88,20 +64,18 @@ function usePluginVersion() {
   return version;
 }
 
-// At the top of the panel: the update notice with Update All, and the Show backends switch; the backends open at
-// the bottom
+// At the top of the panel: the update notice with Update All, and the Settings button; the backends are on
+// the full-screen settings page
 export function BackendsHeader({
   backends,
   helix,
-  collapsed,
-  onToggle,
+  onOpenSettings,
   jobs,
   onUpdated,
 }: {
   backends: Backend[] | null;
   helix: HelixStatus | null;
-  collapsed: boolean;
-  onToggle: () => void;
+  onOpenSettings: () => void;
   jobs: UpdateJobs;
   onUpdated: UpdateRefresh;
 }) {
@@ -144,7 +118,7 @@ export function BackendsHeader({
         toaster.toast({
           title: "Updates",
           body: failed.length
-            ? `Updated, except ${failed.join(", ")}: show backends for what went wrong.`
+            ? `Updated, except ${failed.join(", ")}: open Settings, Backends, for what went wrong.`
             : `${batch.names.join(", ")} updated.`,
         });
       checkUpdates()
@@ -152,6 +126,15 @@ export function BackendsHeader({
         .catch(() => undefined);
     }
   }, [jobs, batch]);
+  // the panel stays mounted while the menu is closed: a notice from an earlier check is checked again each time the
+  // menu opens, so an update installed meanwhile (here, on the settings page or by a reload) clears it
+  const visible = useQuickAccessVisible();
+  useEffect(() => {
+    if (visible && updates.length && !batch && !starting)
+      checkUpdates()
+        .then(rememberUpdates)
+        .catch(() => undefined);
+  }, [visible]);
   // a run started elsewhere (Backends' own buttons) still clears the notice when it ends
   const wasRunning = useRef(running);
   useEffect(() => {
@@ -230,25 +213,24 @@ export function BackendsHeader({
         <InstallMoreButton backends={backends} helix={helix} refresh={onUpdated} markDone={markSetupDone} />
       )}
       <PanelSectionRow>
-        <ToggleField
-          label="Show backends"
-          checked={!collapsed}
-          onChange={onToggle}
+        <ButtonItem
+          layout="below"
+          onClick={onOpenSettings}
           description={
-            collapsed
-              ? helix?.job?.state === "failed"
-                ? `HelixSR ${helix.job.tag} setup failed: show backends to try again.`
-                : undefined
-              : "Shown at the bottom, below the game."
+            helix?.job?.state === "failed"
+              ? `HelixSR ${helix.job.tag} setup failed: open Settings to try again.`
+              : "Backends, game options, all MAKO settings and debug, on a full-screen page."
           }
-        />
+        >
+          Settings
+        </ButtonItem>
       </PanelSectionRow>
     </PanelSection>
     </>
   );
 }
 
-// The backends themselves (installs, updates, setup), at the bottom of the panel while Show backends is on
+// The backends themselves (installs, updates, setup), on the settings page's Backends tab
 export function BackendsSection(props: Props) {
   const {
     backends,
