@@ -32,7 +32,7 @@ function removal(body) {
 // One shared FPS result: no install ID. Steam app IDs only (non-Steam shortcuts are 2^31 and up).
 function fps(body) {
   if (!body || typeof body !== "object") return null;
-  const { appid, choice, fg, avg_fps, counted_s, device, version } = body;
+  const { appid, choice, fg, avg_fps, counted_s, device, version, low1_fps } = body;
   if (typeof appid !== "string" || !APPID.test(appid) || Number(appid) >= 2 ** 31) return null;
   if (!CHOICES.includes(choice)) return null;
   if (typeof fg !== "string" || !FG.test(fg)) return null;
@@ -40,7 +40,13 @@ function fps(body) {
   if (typeof counted_s !== "number" || !(counted_s >= 60 && counted_s <= 7 * 86400)) return null;
   if (typeof device !== "string" || !LABEL.test(device)) return null;
   if (typeof version !== "string" || !VERSION.test(version)) return null;
-  return { appid, choice, fg, avg_fps: Math.round(avg_fps * 10) / 10, counted_s: Math.round(counted_s), device, version };
+  const out = { appid, choice, fg, avg_fps: Math.round(avg_fps * 10) / 10, counted_s: Math.round(counted_s), device, version };
+  // 1% low FPS (1.18.3 and later): optional, never above the average
+  if (low1_fps !== undefined && low1_fps !== null) {
+    if (typeof low1_fps !== "number" || !(low1_fps >= 0.5 && low1_fps <= avg_fps + 0.1)) return null;
+    out.low1_fps = Math.round(low1_fps * 10) / 10;
+  }
+  return out;
 }
 
 function community(query) {

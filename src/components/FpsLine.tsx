@@ -56,14 +56,14 @@ const PACING_INFO =
 const fgText = (s: FpsSummary) => `Frame gen: ${s.fg || "none known"}.`;
 
 export const SHARE_DESCRIPTION =
-  "Shares the average FPS MultiFrameGen measures in Steam games, with the Use option, frame gen setting and device " +
+  "Shares the average and 1% low FPS MultiFrameGen measures in Steam games, with the Use option, frame gen setting and device " +
   "type. Turn this on to see what others get with the same game and device.";
 
 // a community result for the same Use choice and frame gen as a local one
 const communityFor = (results: CommunityResult[], choice: GameChoice, fg: string) =>
   results.find((r) => r.choice === choice && (r.fg || "") === (fg || ""));
 const communityText = (r: CommunityResult | undefined) =>
-  r ? ` Community: ${r.avg} FPS (${r.count} reports).` : "";
+  r ? ` Community: ${r.avg} FPS${r.low1 != null ? `, 1% low ${r.low1}` : ""} (${r.count} reports).` : "";
 
 const MEASURE_INFO =
   "Measures the running game's FPS and reads its frame gen settings. Switch it off to check it doesn't cost " +
@@ -235,7 +235,7 @@ export function FpsLine({
               communityResults.length
                 ? communityResults
                     .slice(0, 6)
-                    .map((r) => `${r.avg} FPS · ${label(r.choice)}${r.fg ? ` (${r.fg})` : ""} · ${r.count} reports`)
+                    .map((r) => `${r.avg} FPS${r.low1 != null ? ` (1% low ${r.low1})` : ""} · ${label(r.choice)}${r.fg ? ` (${r.fg})` : ""} · ${r.count} reports`)
                     .join("\n")
                 : community.needs_share
                   ? "Community results show after this device shares its first result: play a Steam game for 2 minutes or more, then close it."
