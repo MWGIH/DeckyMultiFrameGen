@@ -171,9 +171,9 @@ export function DebugSection({
       )}
       {shown && appid && <GameFilesDebug key={appid} appid={appid} choice={choice} />}
       {shown && appid && opti && <OptiLog key={appid} appid={appid} />}
-      {shown && appid && helixParts && !opti && <HelixGameDebug key={appid} appid={appid} />}
+      {shown && appid && helixParts && !opti && !parts.includes("anrfg") && <HelixGameDebug key={appid} appid={appid} />}
       {shown && appid && helixParts && opti && <HelixInOptiDebug key={appid} appid={appid} />}
-      {shown && appid && choice === "anrfg" && <AnrDebug key={appid} appid={appid} />}
+      {shown && appid && parts.includes("anrfg") && <AnrDebug key={appid} appid={appid} />}
       {shown && setupLog && <SetupLog />}
       {shown && !gameDebug && !setupLog && (
         <PanelSectionRow>

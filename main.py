@@ -330,6 +330,10 @@ async def _clear_game(appid: str, folder: str, keep: str, launch: str) -> dict:
     removed, new_launch = [], launch
     # ANR FG brings its own OptiScaler under a proxy DLL name, in the same slot as OptiScaler and HelixSR Scaler
     anr_dir = SETTINGS.game_value(appid, "anr_dir")
+    # HelixSR's HLX FSR 4 inside ANR FG's OptiScaler goes unless the game keeps both
+    if not {"anrfg", "helixsr"} <= keeps and anr_dir and Path(anr_dir, helix_opti.MOD_DIR).exists():
+        await asyncio.to_thread(helix_opti.uninstall, anr_dir)
+        removed.append("HelixSR (in ANR FG)")
     if "anrfg" not in keeps and ANR.installed_in(anr_dir):
         r = await asyncio.to_thread(ANR.uninstall, anr_dir)
         if not r.get("ok"):
@@ -355,8 +359,8 @@ async def _clear_game(appid: str, folder: str, keep: str, launch: str) -> dict:
             return {"ok": False, "error": f"Couldn't remove OptiScaler: {r.get('message')}"}
         removed.append("OptiScaler")
         new_launch = r.get("launch_options") or ""
-    # HelixSR's own install (FSR drop-in or HelixSR Scaler) goes when HelixSR runs inside OptiScaler instead
-    if ("helixsr" not in keeps or in_opti) and HELIXSR.active():
+    # HelixSR's own install (FSR drop-in or HelixSR Scaler) goes when HelixSR runs inside OptiScaler (or ANR FG's) instead
+    if ("helixsr" not in keeps or in_opti or "anrfg" in keeps) and HELIXSR.active():
         helix = await asyncio.to_thread(HELIXSR.game_status, folder)
         if helix.get("installed"):
             r = await asyncio.to_thread(_uninstall_helix, folder, helix)
@@ -574,6 +578,17 @@ async def _add_helix_to_opti(appid: str) -> dict:
     return await asyncio.to_thread(helix_opti.install, HELIXSR.release_dir(tag), target, tag)
 
 
+def _add_helix_to_anr(appid: str) -> dict:
+    """HLX FSR 4 (HelixSR 3.x's FSR drop-in) into ANR FG's OptiScaler as its FSR 3.X upscaler."""
+    target = SETTINGS.game_value(appid, "anr_dir")
+    if not ANR.installed_in(target):
+        return {"ok": False, "error": "ANR FG isn't in this game."}
+    tag = HELIXSR.hlx_release()
+    if not tag:
+        return {"ok": False, "error": "Needs HelixSR 3.3 or newer (HLX FSR 4). Update HelixSR in Backends."}
+    return helix_opti.install(HELIXSR.release_dir(tag), target, tag, HELIXSR.hlx_dll(tag))
+
+
 def _anr_target(appid: str) -> str | None:
     """The folder ANR FG is in for the game, else where it would go (the game's .exe folder, as for OptiScaler)."""
     known = SETTINGS.game_value(appid, "anr_dir")
@@ -617,6 +632,9 @@ def _anr_refresh_games() -> int:
         try:
             if ANR.install(SETTINGS.game_value(appid, "anr_dir")).get("ok"):
                 done += 1
+                # its install.sh put its own OptiScaler.ini back: HLX FSR 4 goes into it again
+                if SETTINGS.game_choice(appid) == backends.ANRFG_HELIXSR:
+                    _add_helix_to_anr(appid)
         except Exception:
             decky.logger.exception(f"ANR FG refresh in {appid}")
     return done
@@ -787,7 +805,13 @@ class Plugin:
         no_build = None
         if not HELIXSR.build_wanted() and not await asyncio.to_thread(HELIXSR.opti_release):
             no_build = "needs Build HelixSR on in Backends"
-        why = lambda c: game_files.not_working(appid, c, key) or (no_build if c.startswith("optiscaler+helixsr") else None)
+        # ANR FG + HelixSR needs HLX FSR 4 (HelixSR 3.3 on ships it built): no reason while HelixSR isn't there at
+        # all, since picking it installs the newest
+        no_hlx = None
+        if HELIXSR.active() and not await asyncio.to_thread(HELIXSR.hlx_release):
+            no_hlx = "needs HelixSR 3.3 or newer"
+        why = lambda c: game_files.not_working(appid, c, key) or (
+            no_build if c.startswith("optiscaler+helixsr") else no_hlx if c == backends.ANRFG_HELIXSR else None)
         choices = [c for c in backends.GAME_CHOICES
                    if c == current or (game_files.fits(c, found) and not why(c))]
         hidden = [{"choice": c, "needs": game_files.labels(set(game_files.needs(c))), "reason": why(c)}
@@ -891,7 +915,7 @@ class Plugin:
                 cleared["launch_options"] = fsr4["launch_options"]
         # ANR FG goes in as soon as the game is set to it
         anr = None
-        if backend == "anrfg" and folder and ANR.ready() \
+        if backend.split("+")[0] == "anrfg" and folder and ANR.ready() \
                 and not ANR.installed_in(SETTINGS.game_value(appid, "anr_dir")):
             launch = cleared["launch_options"] if cleared["launch_options"] is not None else current_launch_options
             try:
@@ -912,6 +936,8 @@ class Plugin:
         added = None
         if {"optiscaler", "helixsr"} <= set(backend.split("+")) and await _opti_target(appid):
             added = await _add_helix_to_opti(appid)
+        if backend == backends.ANRFG_HELIXSR and ANR.installed_in(SETTINGS.game_value(appid, "anr_dir")):
+            added = await asyncio.to_thread(_add_helix_to_anr, appid)
         if "mako" in backend.split("+"):
             await _opti_frame_generation_off(appid, None if "helixsr" in backend.split("+") else {})
         if current_launch_options is not None:
@@ -970,6 +996,9 @@ class Plugin:
                 target = await _opti_target(g["appid"])
                 if target:
                     await asyncio.to_thread(helix_opti.uninstall, target)
+                anr_dir = SETTINGS.game_value(g["appid"], "anr_dir")
+                if anr_dir:
+                    await asyncio.to_thread(helix_opti.uninstall, anr_dir)
             return await asyncio.to_thread(HELIXSR.remove, [g["install_path"] for g in games])
         except Exception as exc:
             decky.logger.exception("helixsr_remove")
@@ -1297,7 +1326,10 @@ class Plugin:
         try:
             appid = _valid_appid(appid)
             _game_folder(appid)
-            return await asyncio.to_thread(_anr_on, appid, current_launch_options or "")
+            r = await asyncio.to_thread(_anr_on, appid, current_launch_options or "")
+            if r.get("ok") and SETTINGS.game_choice(appid) == backends.ANRFG_HELIXSR:
+                r["helix"] = await asyncio.to_thread(_add_helix_to_anr, appid)
+            return r
         except Exception as exc:
             decky.logger.exception("anr_game_on")
             return {"ok": False, "error": str(exc)}
@@ -1307,6 +1339,8 @@ class Plugin:
         try:
             appid = _valid_appid(appid)
             target = SETTINGS.game_value(appid, "anr_dir")
+            if target:
+                await asyncio.to_thread(helix_opti.uninstall, target)
             r = await asyncio.to_thread(ANR.uninstall, target) if target else {"ok": True, "was_on": False}
             if r.get("ok"):
                 SETTINGS.clear_game_value(appid, "anr_dir")

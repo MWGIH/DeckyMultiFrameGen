@@ -10,7 +10,7 @@ const parts = (choice: GameChoice | null | undefined) => (choice ? choice.split(
 // Whether a game set to this choice has backend options of its own (shown on the settings page's game tab)
 export function hasGamePanels(choice: GameChoice | null | undefined): boolean {
   const p = parts(choice);
-  return p.includes("optiscaler") || p.includes("helixsr") || p.includes("fsr4injector") || choice === "anrfg";
+  return p.includes("optiscaler") || p.includes("helixsr") || p.includes("fsr4injector") || p.includes("anrfg");
 }
 
 // What the game options are, for the button that opens them
@@ -18,9 +18,10 @@ export function gamePanelsAbout(choice: GameChoice | null | undefined): string {
   const p = parts(choice);
   const what: string[] = [];
   if (p.includes("optiscaler")) what.push("OptiScaler's proxy DLL, FSR 4 files and frame generation");
-  if (p.includes("helixsr")) what.push(p.includes("optiscaler") ? "HelixSR in OptiScaler" : "HelixSR's route and frame generation");
+  if (p.includes("helixsr") && !p.includes("anrfg"))
+    what.push(p.includes("optiscaler") ? "HelixSR in OptiScaler" : "HelixSR's route and frame generation");
   if (p.includes("fsr4injector")) what.push("FSR4 Injector for this game");
-  if (choice === "anrfg") what.push("ANR FG for this game");
+  if (p.includes("anrfg")) what.push("ANR FG for this game");
   return what.length ? `${what.join("; ")}.` : "";
 }
 
@@ -53,7 +54,9 @@ export function GamePanels({
   const p = parts(choice);
   return (
     <>
-      {p.includes("helixsr") && !p.includes("optiscaler") && <HelixSRGame appid={appid} helix={helix} />}
+      {p.includes("helixsr") && !p.includes("optiscaler") && !p.includes("anrfg") && (
+        <HelixSRGame appid={appid} helix={helix} />
+      )}
       {p.includes("optiscaler") && (
         <OptiScalerGame
           appid={appid}
@@ -68,7 +71,7 @@ export function GamePanels({
         <HelixInOptiGame appid={appid} helix={helix} refresh={optiChanged} />
       )}
       {p.includes("fsr4injector") && <Fsr4Game key={`${appid}:${choice}`} appid={appid} status={fsr4} />}
-      {choice === "anrfg" && <AnrGame key={appid} appid={appid} status={anr} />}
+      {p.includes("anrfg") && <AnrGame key={appid} appid={appid} status={anr} />}
     </>
   );
 }

@@ -50,12 +50,14 @@ const CHOICE_LABELS: Record<GameChoice, string> = {
   fsr4injector: "FSR4 Injector (FSR 3.1+ games)",
   "fsr4injector+mako": "FSR4 Injector + MAKO (FSR 3.1+ games)",
   anrfg: "ANR FG (DLSS frame generation games)",
+  "anrfg+helixsr": "ANR FG + HelixSR (DLSS frame generation games)",
 };
 
 // The Use list's order (Martin's pick): Off, ANR FG, FSR4 Injector, then combined options, single methods last
 const CHOICE_ORDER: GameChoice[] = [
   "none",
   "anrfg",
+  "anrfg+helixsr",
   "fsr4injector",
   "helixsr+mako",
   "optiscaler+helixsr+mako",
@@ -84,6 +86,7 @@ const SETUP: Record<GameChoice, [string, string]> = {
   fsr4injector: ["FSR 4 (FSR4 Injector)", "game's own"],
   "fsr4injector+mako": ["FSR 4 (FSR4 Injector)", "MAKO"],
   anrfg: ["game's own", "ANR FG (only while DLSS FG is on in the game)"],
+  "anrfg+helixsr": ["HLX FSR 4 in ANR FG's OptiScaler", "ANR FG (only while DLSS FG is on in the game)"],
 };
 
 // a Use choice's name without its note, e.g. "FSR4 Injector + MAKO"
@@ -239,7 +242,12 @@ export function GameSection({
           else problems.push(`FSR4 Injector wasn't put in: ${r.fsr4.error}`);
         }
         if (r.anr) {
-          if (r.anr.ok) hints.push("Turn on DLSS frame generation in the game.");
+          if (r.anr.ok)
+            hints.push(
+              choice === "anrfg+helixsr"
+                ? "Pick DLSS upscaling and DLSS frame generation in the game: HLX FSR 4 upscales, ANR FG makes the frames."
+                : "Turn on DLSS frame generation in the game.",
+            );
           else problems.push(`ANR FG wasn't put in: ${r.anr.error}`);
         }
         if (r.helix) {

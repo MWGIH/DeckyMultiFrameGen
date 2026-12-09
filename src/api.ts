@@ -12,7 +12,8 @@ export type GameChoice =
   | "optiscaler+helixsr+mako"
   | "fsr4injector"
   | "fsr4injector+mako"
-  | "anrfg";
+  | "anrfg"
+  | "anrfg+helixsr";
 
 export type Backend = {
   id: BackendId;

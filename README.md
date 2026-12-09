@@ -77,6 +77,8 @@ the Steam Deck, with game-by-game results and performance updates.
   also refresh the games it is in). The Use choice ANR FG runs the package's own installer in the game's .exe folder
   (it backs up and restores the proxy DLL and OptiScaler.ini there) and adds `WINEDLLOVERRIDES="dxgi=n,b"` (or
   `winmm` in Vulkan games). Turn on DLSS frame generation in the game. The game's panel sets ANR FG's model size.
+  **ANR FG + HelixSR** also points ANR FG's OptiScaler at HelixSR's HLX FSR 4 (HelixSR 3.3 or newer) as its FSR 3.X
+  upscaler: pick DLSS upscaling and DLSS frame generation in the game. Not yet tested on the Steam Deck.
 
 If you also have MAKO Decky installed, keep only one of the two plugins enabled: both manage the same MAKO
 Renderer install.
