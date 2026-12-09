@@ -194,6 +194,17 @@ class HelixSR:
         except OSError:
             return False
 
+    def hlx_dll(self, tag: str) -> Path:
+        return self.release_dir(tag) / HLX_DIR / HLX_DLL
+
+    def hlx_release(self) -> str | None:
+        """The newest downloaded release with HLX FSR 4 built (3.3 on ships it built, 3.0 to 3.2 after their setup):
+        HLX FSR 4 can then go into another OptiScaler (ANR FG's) as its FSR 3.X upscaler."""
+        for tag in self.local_releases():
+            if self.hlx_dll(tag).is_file() and (self.hlx_prebuilt(tag) or self.hlx_ready(tag)):
+                return tag
+        return None
+
     def usable(self, tag: str | None) -> bool:
         """Games can get HelixSR from the release: its network is built, or (FSR drop-in only) HLX FSR 4 came built."""
         return bool(tag) and (self.ready(tag) or self.hlx_prebuilt(tag))

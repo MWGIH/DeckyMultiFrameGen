@@ -128,13 +128,16 @@ def status(target_dir: str | Path) -> dict:
             "runtime_log": {"lines": lines, "modified": log.stat().st_mtime} if lines else None}
 
 
-def install(release_dir: str | Path, target_dir: str | Path, tag: str) -> dict:
-    """HelixSR into OptiScaler in target_dir (the folder with OptiScaler's DLL and OptiScaler.ini)."""
+def install(release_dir: str | Path, target_dir: str | Path, tag: str, dll: str | Path | None = None) -> dict:
+    """HelixSR into OptiScaler in target_dir (the folder with OptiScaler's DLL and OptiScaler.ini). dll, when given, is
+    the DLL to use instead of the release's built network DLL: HLX FSR 4 (HelixSR 3.x's FSR drop-in, its shaders
+    inside it), for an OptiScaler new enough to load it, e.g. ANR FG's."""
     src, t = Path(release_dir), Path(target_dir)
     if not (t / INI).is_file():
         return {"ok": False, "error": "OptiScaler isn't in this game. Patch it with OptiScaler first."}
-    dll = built_dll(src)
-    if not dll:
+    self_contained = dll is not None
+    dll = Path(dll) if dll is not None else built_dll(src)
+    if not dll or not dll.is_file():
         return {"ok": False, "error": "HelixSR isn't set up yet."}
     mod = t / MOD_DIR
     mod.mkdir(exist_ok=True)
@@ -143,7 +146,7 @@ def install(release_dir: str | Path, target_dir: str | Path, tag: str) -> dict:
         shutil.copyfile(dll, tmp)
         tmp.replace(mod / name)
     for n in NETWORK:
-        if _embedded_network(dll):
+        if self_contained or _embedded_network(dll):
             (mod / n).unlink(missing_ok=True)
         else:
             shutil.copyfile(dll.parent / n, mod / n)
@@ -157,7 +160,8 @@ def install(release_dir: str | Path, target_dir: str | Path, tag: str) -> dict:
         previous.setdefault(f"{s}/{k}", ini_get(text, s, k))
         text = ini_set(text, s, k, v)
     _write(t / INI, text)
-    rec_path.write_text(json.dumps({"helixsr": tag, "previous": previous}, indent=1) + "\n")
+    rec_path.write_text(json.dumps({"helixsr": tag, "dll": dll.name if self_contained else None,
+                                    "previous": previous}, indent=1) + "\n")
     return {"ok": True, "installed": True}
 
 
@@ -175,6 +179,20 @@ def frame_generation_off(target_dir: str | Path) -> bool:
     new = text
     for (s, k), v in FG_OFF.items():
         new = ini_set(new, s, k, v)
+    if new != text:
+        _write(p, new)
+    return True
+
+
+def splash_off(target_dir: str | Path, hide: bool) -> bool:
+    """OptiScaler's start-up message ("press Insert for the menu") off (DisableSplash=true) or back to its default in
+    target_dir's OptiScaler.ini. Some games show it again each time they rebuild their swapchain. False when there is no
+    OptiScaler.ini."""
+    p = Path(target_dir) / INI
+    if not p.is_file():
+        return False
+    text = _read(p)
+    new = ini_set(text, "Menu", "DisableSplash", "true" if hide else "auto")
     if new != text:
         _write(p, new)
     return True

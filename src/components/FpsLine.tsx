@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Field, PanelSectionRow, ToggleField } from "@decky/ui";
+import { ButtonItem, Field, PanelSection, PanelSectionRow, ToggleField } from "@decky/ui";
 import { useQuickAccessVisible } from "@decky/api";
 import {
   detectIngameFg,
@@ -21,6 +21,7 @@ import {
 } from "../api";
 import { BelowDropdown } from "./BelowDropdown";
 import { InfoField } from "./InfoField";
+import { openSettings } from "../settingsPage";
 
 const POLL_MS = 5000;
 
@@ -61,7 +62,7 @@ const COMMUNITY_INFO = "Shows the average other players get in this game on the 
 
 /**
  * Average output FPS (every frame on screen, generated frames included) under "Currently set", with its details
- * behind an ⓘ button. `children` (the Use button) goes under it; Compare results, the community list, the FPS
+ * behind an ⓘ button. `children` (the Use button) goes under it; the FPS switches, the Compare FPS results button (results on the settings page), the community list,
  * switches and the game's own frame gen come after that. While the game
  * runs, the session so far; afterwards, the last session with the game's current Use choice, with the frame gen it
  * ran with. Below it, the game's own frame gen as set in the game (the plugin can't read in-game settings). Kept in
@@ -84,7 +85,6 @@ export function FpsLine({
 }) {
   const [status, setStatus] = useState<FpsStatus | null>(null);
   const [reload, setReload] = useState(0);
-  const [compare, setCompare] = useState(false);
   const visible = useQuickAccessVisible();
   useEffect(() => {
     if (!visible) return;
@@ -102,6 +102,7 @@ export function FpsLine({
       clearInterval(id);
     };
   }, [appid, reload, visible]);
+  useEffect(() => setStatus(null), [appid]);
   const [sharing, setSharing] = useState<FpsSharing | null>(null);
   const [community, setCommunity] = useState<CommunityFps | null>(null);
   useEffect(() => {
@@ -122,20 +123,6 @@ export function FpsLine({
       cancelled = true;
     };
   }, [appid, sharing?.community]);
-  const [detected, setDetected] = useState<IngameDetected | null>(null);
-  useEffect(() => {
-    setStatus(null);
-    setDetected(null);
-    let cancelled = false;
-    detectIngameFg(appid)
-      .then((d) => {
-        if (!cancelled) setDetected(d);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [appid]);
   if (!status || hidden) return <>{children}</>;
 
   const device = status.device ? ` · ${status.device}` : "";
@@ -148,7 +135,7 @@ export function FpsLine({
     .filter((s) => s !== last)
     .map((s) => `${label(s.choice)}${s.fg ? ` (${s.fg})` : ""} ${s.avg_fps}`);
   const othersText = others.length
-    ? ` ${others.length} other result${others.length > 1 ? "s" : ""} under Compare results.`
+    ? ` ${others.length} other result${others.length > 1 ? "s" : ""} under Compare FPS results.`
     : "";
 
   let title: string | null = null;
@@ -185,47 +172,15 @@ export function FpsLine({
     about = `Play the game for a minute or more with this option and the average shows here.${device}`;
   }
 
-  const found = status.ingame_detected ?? detected;
-  const shortFile = (f: string) => f.split("/").slice(-2).join("/");
-  const hitText = (hits: IngameDetected["hits"]) =>
-    hits
-      .slice(0, 4)
-      .map((h) => `${h.key} = ${h.value || "(empty)"} (${shortFile(h.file)})`)
-      .join("; ");
-  const settingHits = found?.hits.filter((h) => !h.info) ?? [];
-  const infoHits = found?.hits.filter((h) => h.info) ?? [];
-  const foundText = !found
-    ? "Searching the game's settings files…"
-    : `${settingHits.length ? `Found in its settings: ${hitText(settingHits)}.` : "No frame gen setting found in its settings files."}${
-        infoHits.length ? ` Not used (they say what the game supports): ${hitText(infoHits)}.` : ""
-      }`;
-  const autoLabel = `From the game's settings${found?.guess ? `: ${found.guess}` : found ? ": not found" : ""}`;
-  const options = [{ data: "", label: autoLabel }].concat(
-    status.ingame_fg_options.map((o) => ({ data: o, label: o })),
-  );
-  const pickIngame = (value: string) =>
-    setIngameFg(appid, value)
-      .then(() => setReload((n) => n + 1))
-      .catch(() => {});
-
   const info = [
     about,
-    `Frame gen set in the game: the game's own frame generation, saved with the FPS result. ${foundText} If that's wrong, pick what you set in the game.`,
+    "Frame gen set in the game (Settings, Game options): the game's own frame generation, saved with the FPS result.",
     `Measure FPS: ${MEASURE_INFO}`,
     `Share FPS results: ${SHARE_DESCRIPTION}`,
     `Show community FPS: ${COMMUNITY_INFO}`,
   ]
     .filter(Boolean)
     .join("\n\n");
-
-  const when = (t: number) =>
-    new Date(t * 1000).toLocaleString(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  const ranked = saved.slice().sort((a, b) => (b.avg_fps ?? 0) - (a.avg_fps ?? 0));
 
   return (
     <>
@@ -235,22 +190,6 @@ export function FpsLine({
         </PanelSectionRow>
       )}
       {children}
-      {saved.length > 1 && (
-        <PanelSectionRow>
-          <ToggleField label="Compare results" checked={compare} onChange={setCompare} />
-        </PanelSectionRow>
-      )}
-      {compare &&
-        saved.length > 1 &&
-        ranked.map((s) => (
-          <PanelSectionRow key={`${s.choice}|${s.fg}`}>
-            <Field
-              label={`${s.avg_fps} FPS · ${label(s.choice)}${s === last ? " (current)" : ""}`}
-              description={`Frame gen: ${s.fg || "none known"}.${communityText(communityFor(communityResults, s.choice, s.fg))} ${duration(s.counted_s)} counted, ${ignoredText(s)}. ${when(s.started)}`}
-              bottomSeparator="none"
-            />
-          </PanelSectionRow>
-        ))}
       <PanelSectionRow>
         <ToggleField
           label="Measure FPS"
@@ -262,6 +201,17 @@ export function FpsLine({
           }
         />
       </PanelSectionRow>
+      {saved.length > 1 && (
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            description={`${saved.length} results for this game, best first, on the settings page.`}
+            onClick={() => openSettings("fps", appid)}
+          >
+            Compare FPS results
+          </ButtonItem>
+        </PanelSectionRow>
+      )}
       {sharing?.community && community && (
         <PanelSectionRow>
           <Field
@@ -307,14 +257,126 @@ export function FpsLine({
           }
         />
       </PanelSectionRow>
-      <PanelSectionRow>
-        <BelowDropdown
-          label="Frame gen set in the game"
-          rgOptions={options}
-          selectedOption={status.ingame_fg}
-          onChange={(o) => pickIngame(String(o.data))}
-        />
-      </PanelSectionRow>
     </>
+  );
+}
+
+const when = (t: number) =>
+  new Date(t * 1000).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+// The settings page's FPS results tab: every saved result for the game, best first, with the community average
+export function FpsCompare({
+  appid,
+  choice,
+  label,
+}: {
+  appid: string;
+  choice: GameChoice | null;
+  label: (c: GameChoice) => string;
+}) {
+  const [status, setStatus] = useState<FpsStatus | null>(null);
+  const [community, setCommunity] = useState<CommunityFps | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fpsStatus(appid)
+      .then((s) => !cancelled && setStatus(s))
+      .catch(() => {});
+    getFpsSharing()
+      .then((sh) => (sh.community ? fpsCommunity(appid) : null))
+      .then((c) => !cancelled && setCommunity(c))
+      .catch((e) => logError(`fps_community: ${e}`));
+    return () => {
+      cancelled = true;
+    };
+  }, [appid]);
+  if (!status) return null;
+  const communityResults = community?.results ?? [];
+  const saved = Object.values(status.saved)
+    .filter((s) => s?.avg_fps != null)
+    .sort((a, b) => b.started - a.started);
+  const last = choice ? saved.find((s) => s.choice === choice) : undefined;
+  const ranked = saved.slice().sort((a, b) => (b.avg_fps ?? 0) - (a.avg_fps ?? 0));
+  return (
+    <PanelSection title={`FPS results${status.device ? ` on ${status.device}` : ""}`}>
+      {!ranked.length && (
+        <PanelSectionRow>
+          <Field label="No results yet" description="Play the game for a minute or more with Measure FPS on." />
+        </PanelSectionRow>
+      )}
+      {ranked.map((s) => (
+        <PanelSectionRow key={`${s.choice}|${s.fg}`}>
+          <Field
+            label={`${s.avg_fps} FPS · ${label(s.choice)}${s === last ? " (current)" : ""}`}
+            description={`Frame gen: ${s.fg || "none known"}.${communityText(communityFor(communityResults, s.choice, s.fg))} ${duration(s.counted_s)} counted, ${ignoredText(s)}. ${when(s.started)}`}
+          />
+        </PanelSectionRow>
+      ))}
+    </PanelSection>
+  );
+}
+
+// The settings page's Game options tab: the game's own frame generation, as set in the game (the plugin can't read
+// in-game settings, so it's guessed from the game's settings files unless picked here), saved with the FPS result
+export function IngameFgPicker({ appid }: { appid: string }) {
+  const [status, setStatus] = useState<FpsStatus | null>(null);
+  const [detected, setDetected] = useState<IngameDetected | null>(null);
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    fpsStatus(appid)
+      .then((s) => !cancelled && setStatus(s))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [appid, reload]);
+  useEffect(() => {
+    let cancelled = false;
+    detectIngameFg(appid)
+      .then((d) => !cancelled && setDetected(d))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [appid]);
+  if (!status) return null;
+  const found = status.ingame_detected ?? detected;
+  const shortFile = (f: string) => f.split("/").slice(-2).join("/");
+  const hitText = (hits: IngameDetected["hits"]) =>
+    hits
+      .slice(0, 4)
+      .map((h) => `${h.key} = ${h.value || "(empty)"} (${shortFile(h.file)})`)
+      .join("; ");
+  const settingHits = found?.hits.filter((h) => !h.info) ?? [];
+  const infoHits = found?.hits.filter((h) => h.info) ?? [];
+  const foundText = !found
+    ? "Searching the game's settings files…"
+    : `${settingHits.length ? `Found in its settings: ${hitText(settingHits)}.` : "No frame gen setting found in its settings files."}${
+        infoHits.length ? ` Not used (they say what the game supports): ${hitText(infoHits)}.` : ""
+      }`;
+  const autoLabel = `From the game's settings${found?.guess ? `: ${found.guess}` : found ? ": not found" : ""}`;
+  const options = [{ data: "", label: autoLabel }].concat(
+    status.ingame_fg_options.map((o) => ({ data: o, label: o })),
+  );
+  const pickIngame = (value: string) =>
+    setIngameFg(appid, value)
+      .then(() => setReload((n) => n + 1))
+      .catch(() => {});
+
+  return (
+    <PanelSectionRow>
+      <BelowDropdown
+        label="Frame gen set in the game"
+        description={`The game's own frame generation, saved with the FPS result. ${foundText} If that's wrong, pick what you set in the game.`}
+        rgOptions={options}
+        selectedOption={status.ingame_fg}
+        onChange={(o) => pickIngame(String(o.data))}
+      />
+    </PanelSectionRow>
   );
 }

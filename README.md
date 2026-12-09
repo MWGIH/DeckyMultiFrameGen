@@ -77,6 +77,8 @@ the Steam Deck, with game-by-game results and performance updates.
   also refresh the games it is in). The Use choice ANR FG runs the package's own installer in the game's .exe folder
   (it backs up and restores the proxy DLL and OptiScaler.ini there) and adds `WINEDLLOVERRIDES="dxgi=n,b"` (or
   `winmm` in Vulkan games). Turn on DLSS frame generation in the game. The game's panel sets ANR FG's model size.
+  **ANR FG + HelixSR** also points ANR FG's OptiScaler at HelixSR's HLX FSR 4 (HelixSR 3.3 or newer) as its FSR 3.X
+  upscaler: pick DLSS upscaling and DLSS frame generation in the game. Not yet tested on the Steam Deck.
 
 If you also have MAKO Decky installed, keep only one of the two plugins enabled: both manage the same MAKO
 Renderer install.
@@ -264,7 +266,7 @@ Test builds from other branches are published as the [`test` prerelease](https:/
 With nothing installed yet, the panel opens with **Get started**: **Choose what to install** lists OptiScaler, FSR4
 Injector, HelixSR, MAKO and ANR FG, with what each is for. With HelixSR ticked you're asked whether to build it. The ticked ones are
 installed in one go with one progress bar, and one restart prompt comes at the end if MAKO or a built HelixSR needs it.
-Later, **Install more options** (above Show backends) opens the same list for whatever isn't installed.
+Later, **Install more options** (above Settings) opens the same list for whatever isn't installed.
 
 A game's **Use** list also shows options whose backend isn't installed, marked "(not installed)": picking one installs
 it, then sets the game to it.

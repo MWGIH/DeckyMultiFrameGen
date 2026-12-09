@@ -12,7 +12,8 @@ export type GameChoice =
   | "optiscaler+helixsr+mako"
   | "fsr4injector"
   | "fsr4injector+mako"
-  | "anrfg";
+  | "anrfg"
+  | "anrfg+helixsr";
 
 export type Backend = {
   id: BackendId;
@@ -536,6 +537,10 @@ export type Updates = {
 export const checkUpdates = callable<[], Updates>("check_updates");
 export const getTestBuilds = callable<[], boolean>("get_test_builds");
 export const setTestBuilds = callable<[on: boolean], boolean>("set_test_builds");
+export const getHideOptiSplash = callable<[], boolean>("get_hide_opti_splash");
+export const setHideOptiSplash = callable<[on: boolean], { ok: boolean; on: boolean; games: number }>(
+  "set_hide_opti_splash",
+);
 export const getSetupDone = callable<[], boolean>("get_setup_done");
 export const setSetupDone = callable<[done: boolean], boolean>("set_setup_done");
 

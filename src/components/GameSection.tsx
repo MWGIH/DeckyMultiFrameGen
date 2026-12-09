@@ -11,11 +11,7 @@ import {
   type Backend,
   type GameChoice,
   type GameDetail,
-  type Fsr4Status,
-  type AnrStatus,
   type GameSummary,
-  type HelixStatus,
-  type OptiStatus,
 } from "../api";
 import type { SelectedGame } from "../hooks/useSelectedGame";
 import {
@@ -27,12 +23,9 @@ import {
   withLauncherSkip,
   writeLaunchOptions,
 } from "../launchOptions";
-import { HelixSRGame } from "./HelixSRGame";
-import { OptiScalerGame } from "./OptiScaler";
 import { MakoGame } from "./MakoGame";
-import { HelixInOptiGame } from "./HelixInOpti";
-import { Fsr4Game } from "./FSR4Injector";
-import { AnrGame } from "./ANRFG";
+import { gamePanelsAbout, hasGamePanels } from "./GamePanels";
+import { openSettings } from "../settingsPage";
 import { useShowAll } from "../showAll";
 import { GameFolder } from "./GameFolder";
 import { defaultProxyDll } from "../optiscalerOptions";
@@ -57,12 +50,14 @@ const CHOICE_LABELS: Record<GameChoice, string> = {
   fsr4injector: "FSR4 Injector (FSR 3.1+ games)",
   "fsr4injector+mako": "FSR4 Injector + MAKO (FSR 3.1+ games)",
   anrfg: "ANR FG (DLSS frame generation games)",
+  "anrfg+helixsr": "ANR FG + HelixSR (DLSS frame generation games)",
 };
 
 // The Use list's order (Martin's pick): Off, ANR FG, FSR4 Injector, then combined options, single methods last
 const CHOICE_ORDER: GameChoice[] = [
   "none",
   "anrfg",
+  "anrfg+helixsr",
   "fsr4injector",
   "helixsr+mako",
   "optiscaler+helixsr+mako",
@@ -91,7 +86,11 @@ const SETUP: Record<GameChoice, [string, string]> = {
   fsr4injector: ["FSR 4 (FSR4 Injector)", "game's own"],
   "fsr4injector+mako": ["FSR 4 (FSR4 Injector)", "MAKO"],
   anrfg: ["game's own", "ANR FG (only while DLSS FG is on in the game)"],
+  "anrfg+helixsr": ["HLX FSR 4 in ANR FG's OptiScaler", "ANR FG (only while DLSS FG is on in the game)"],
 };
+
+// a Use choice's name without its note, e.g. "FSR4 Injector + MAKO"
+export const choiceLabel = (c: GameChoice) => CHOICE_LABELS[c].replace(/ \(.*\)$/, "");
 
 function setupSummary(choice: GameChoice, running: boolean): string {
   const [up, fg] = SETUP[choice] ?? ["", ""];
@@ -135,10 +134,6 @@ type Props = {
   selected: SelectedGame;
   games: GameSummary[];
   backends: Backend[] | null;
-  helix: HelixStatus | null;
-  opti: OptiStatus | null;
-  fsr4: Fsr4Status | null;
-  anr: AnrStatus | null;
   onPick: (appid: string) => void;
   onChoice: (choice: GameChoice | null) => void;
   refresh: InstallRefresh;
@@ -148,10 +143,6 @@ export function GameSection({
   selected,
   games,
   backends,
-  helix,
-  opti,
-  fsr4,
-  anr,
   onPick,
   onChoice,
   refresh,
@@ -212,9 +203,6 @@ export function GameSection({
   const [switching, setSwitching] = useState<GameChoice | null>(null);
   // Switching swaps DLLs and launch options the running game already loaded, so it waits until the game is closed
   const gameRunning = selected?.source === "running";
-  const [optiChanged, setOptiChanged] = useState(0);
-  // the game whose OptiScaler patch just failed on choosing Use, so its panel doesn't patch it again by itself
-  const [optiFailed, setOptiFailed] = useState<string | null>(null);
   // Switching takes the previous choice out of the game (OptiScaler and HelixSR can't both be in it)
   const choose = async (choice: GameChoice) => {
     if (!selected || choice === detail?.backend) return;
@@ -225,7 +213,6 @@ export function GameSection({
     const id = Number(selected.appid);
     const gameName = detail?.name ?? selected.name ?? "the game";
     setSwitching(choice);
-    setOptiFailed(null);
     // One toast per change, once it's done: the panel shows the progress meanwhile
     try {
       const current = detail?.installed ? await readLaunchOptions(id) : null;
@@ -236,7 +223,6 @@ export function GameSection({
         defaultProxyDll(selected.appid),
       );
       if (r.ok) {
-        if (r.opti && !r.opti.ok) setOptiFailed(selected.appid);
         setDetail((d) => (d ? { ...d, backend: choice } : d));
         const problems: string[] = [];
         const hints: string[] = [];
@@ -256,7 +242,12 @@ export function GameSection({
           else problems.push(`FSR4 Injector wasn't put in: ${r.fsr4.error}`);
         }
         if (r.anr) {
-          if (r.anr.ok) hints.push("Turn on DLSS frame generation in the game.");
+          if (r.anr.ok)
+            hints.push(
+              choice === "anrfg+helixsr"
+                ? "Pick DLSS upscaling and DLSS frame generation in the game: HLX FSR 4 upscales, ANR FG makes the frames."
+                : "Turn on DLSS frame generation in the game.",
+            );
           else problems.push(`ANR FG wasn't put in: ${r.anr.error}`);
         }
         if (r.helix) {
@@ -267,7 +258,6 @@ export function GameSection({
         }
         if (r.helix_in_opti && !r.helix_in_opti.ok)
           problems.push(`HelixSR wasn't added to OptiScaler: ${r.helix_in_opti.error}`);
-        setOptiChanged((n) => n + 1);
         const what =
           choice === "none"
             ? `${CHOICE_LABELS[detail?.backend ?? "none"].replace(/ \(.*\)$/, "")} removed from ${gameName}.`
@@ -492,45 +482,16 @@ export function GameSection({
           ) : (
             useRows
           )}
-          {detail?.ok &&
-            detail.installed &&
-            parts(detail.backend).includes("helixsr") &&
-            !parts(detail.backend).includes("optiscaler") && (
-              <HelixSRGame appid={selected.appid} helix={helix} />
-            )}
-          {detail?.ok &&
-            detail.installed &&
-            parts(detail.backend).includes("optiscaler") && (
-              <OptiScalerGame
-                appid={selected.appid}
-                status={opti}
-                running={gameRunning}
-                autoPatch={switching === null && optiFailed !== selected.appid}
-                refresh={optiChanged}
-                onChange={() => setOptiChanged((n) => n + 1)}
-              />
-            )}
-          {detail?.ok &&
-            detail.installed &&
-            parts(detail.backend).includes("optiscaler") &&
-            parts(detail.backend).includes("helixsr") && (
-              <HelixInOptiGame
-                appid={selected.appid}
-                helix={helix}
-                refresh={optiChanged}
-              />
-            )}
-          {detail?.ok &&
-            detail.installed &&
-            parts(detail.backend).includes("fsr4injector") && (
-              <Fsr4Game
-                key={`${selected.appid}:${detail.backend}`}
-                appid={selected.appid}
-                status={fsr4}
-              />
-            )}
-          {detail?.ok && detail.installed && detail.backend === "anrfg" && (
-            <AnrGame key={selected.appid} appid={selected.appid} status={anr} />
+          {detail?.ok && detail.installed && (
+            <PanelSectionRow>
+              <ButtonItem
+                layout="below"
+                description={`Frame gen set in the game${hasGamePanels(detail.backend) ? `; ${gamePanelsAbout(detail.backend)}` : "."} On the settings page.`}
+                onClick={() => openSettings("game", selected.appid, name)}
+              >
+                Game options
+              </ButtonItem>
+            </PanelSectionRow>
           )}
           {detail?.ok &&
             detail.installed &&

@@ -114,6 +114,71 @@ class ANRFGTests(unittest.TestCase):
         self.assertEqual(main._anr_refresh_games(), 1)
         self.assertEqual(run(self.plugin.anr_game_status("3000"))["model_size"], "small")
 
+    def test_with_helixsr_puts_hlx_fsr4_into_anrs_optiscaler(self):
+        from multifg import helix_opti
+        unpack_release(self.anr)
+        rel = self.home / "HelixSR" / "v3.4.1"
+        (rel / "HLX-FSR4").mkdir(parents=True)
+        (rel / "helixsr-setup.sh").write_text("#!/bin/sh\n")
+        hlx = b"MZ HLX FSR 4" + b"HLXFSR4D" + b"\0" * 16   # built: its shaders appended
+        (rel / "HLX-FSR4" / "amd_fidelityfx_upscaler_dx12.dll").write_bytes(hlx)
+        r = run(self.plugin.set_game_backend("3000", "anrfg+helixsr", "-dx12"))
+        self.assertTrue(r["anr"]["ok"], r)
+        self.assertTrue(r["helix_in_opti"]["ok"], r)
+        mod = self.exe_dir / helix_opti.MOD_DIR
+        self.assertEqual((mod / helix_opti.OWN_SR).read_bytes(), hlx)
+        self.assertFalse((mod / "helixsr_weights.bin").exists())
+        st = helix_opti.status(self.exe_dir)
+        self.assertEqual((st["installed"], st["ini_ok"], st["helixsr"]), (True, True, "v3.4.1"))
+        ini = (self.exe_dir / "OptiScaler.ini").read_text()
+        self.assertIn("Dx12Upscaler=fsr31", ini)
+        self.assertIn("FGInput=nvngxfg", ini)   # ANR FG's frame generation stays
+        # an ANR FG update writes its own OptiScaler.ini again: HLX FSR 4 goes back into it
+        self.assertEqual(main._anr_refresh_games(), 1)
+        self.assertTrue(helix_opti.status(self.exe_dir)["ini_ok"])
+        # back to ANR FG alone: HLX FSR 4 comes out, ANR FG stays
+        r = run(self.plugin.set_game_backend("3000", "anrfg", r["launch_options"]))
+        self.assertIn("HelixSR (in ANR FG)", r["removed"])
+        self.assertFalse(mod.exists())
+        self.assertTrue((self.exe_dir / "dxgi.dll").is_file())
+        self.assertNotIn("fsr31", (self.exe_dir / "OptiScaler.ini").read_text())
+        # and to nothing: both out
+        run(self.plugin.set_game_backend("3000", "anrfg+helixsr", r["launch_options"] or ""))
+        self.assertTrue(mod.exists())
+        r = run(self.plugin.set_game_backend("3000", "none", 'WINEDLLOVERRIDES="dxgi=n,b" %command%'))
+        self.assertEqual(r["removed"][:2], ["HelixSR (in ANR FG)", "ANR FG"])
+        self.assertFalse((self.exe_dir / "OptiScaler").exists())
+        self.assertFalse(mod.exists())
+
+    def test_optiscaler_start_up_message_hidden_by_default(self):
+        unpack_release(self.anr)
+        ini = self.exe_dir / "OptiScaler.ini"
+        run(self.plugin.set_game_backend("3000", "anrfg", ""))
+        self.assertTrue(run(self.plugin.get_hide_opti_splash()))
+        self.assertIn("[Menu]\nDisableSplash=true", ini.read_text())
+        r = run(self.plugin.set_hide_opti_splash(False))   # shown again: back to OptiScaler's default
+        self.assertEqual((r["on"], r["games"]), (False, 1))
+        self.assertIn("DisableSplash=auto", ini.read_text())
+        self.assertFalse(run(self.plugin.get_hide_opti_splash()))
+        run(self.plugin.set_hide_opti_splash(True))
+        main._anr_refresh_games()   # an update writes ANR's own OptiScaler.ini again
+        self.assertIn("DisableSplash=true", ini.read_text())
+
+    def test_with_helixsr_needs_hlx_fsr4(self):
+        unpack_release(self.anr)
+        rel = self.home / "HelixSR" / "v1.9.3"
+        rel.mkdir(parents=True)
+        (rel / "helixsr-setup.sh").write_text("#!/bin/sh\n")
+        r = run(self.plugin.set_game_backend("3000", "anrfg+helixsr", ""))
+        self.assertTrue(r["anr"]["ok"], r)
+        self.assertFalse(r["helix_in_opti"]["ok"])
+        self.assertIn("3.3", r["helix_in_opti"]["error"])
+        g = run(self.plugin.get_game("3000"))
+        self.assertIn("anrfg+helixsr", g["choices"])   # what it's set to stays offered
+        run(self.plugin.set_game_backend("3000", "none", ""))
+        hidden = {h["choice"]: h["reason"] for h in run(self.plugin.get_game("3000"))["hidden"]}
+        self.assertEqual(hidden.get("anrfg+helixsr"), "needs HelixSR 3.3 or newer")
+
     def test_latest_from_release_pages(self):
         rel = {"tag_name": "FG-V.B15", "assets": [
             {"name": "anr-fg-V.B15-addon.zip", "browser_download_url": "https://example/addon.zip"},

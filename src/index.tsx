@@ -1,11 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  ButtonItem,
   PanelSection,
   ToggleField,
   PanelSectionRow,
   staticClasses,
 } from "@decky/ui";
-import { addEventListener, definePlugin, removeEventListener, toaster, useQuickAccessVisible } from "@decky/api";
+import {
+  addEventListener,
+  definePlugin,
+  removeEventListener,
+  routerHook,
+  toaster,
+  useQuickAccessVisible,
+} from "@decky/api";
 import { LuGalleryHorizontalEnd } from "react-icons/lu";
 import {
   fpsMenu,
@@ -16,9 +24,11 @@ import {
   type GameSummary,
 } from "./api";
 import { useSelectedGame } from "./hooks/useSelectedGame";
-import { BackendsHeader, BackendsSection, useBackendsCollapsed } from "./components/BackendsSection";
+import { BackendsHeader } from "./components/BackendsSection";
 import { GameSection } from "./components/GameSection";
-import { DebugSection } from "./components/DebugSection";
+import { SettingsPage } from "./components/SettingsPage";
+import { openSettings, SETTINGS_ROUTE } from "./settingsPage";
+import { publishStatus } from "./sharedStatus";
 import { InstallCountNotice } from "./components/InstallCount";
 import { useHelixStatus } from "./components/HelixSRSetup";
 import { useOptiStatus } from "./components/OptiScaler";
@@ -39,7 +49,6 @@ import { useTouchScroll } from "./touchScroll";
 
 const PICKED_KEY = "multifg:picked";
 const MAKO_HIDDEN_KEY = "multifg:makoHidden";
-const MAKO_FULL_KEY = "multifg:makoFull";
 
 // A boolean kept in localStorage, so the panel opens the way it was left
 function usePersisted(key: string, initial: boolean) {
@@ -91,7 +100,6 @@ function Content() {
     };
   }, [visible]);
   const touchRef = useTouchScroll<HTMLDivElement>();
-  const [backendsCollapsed, toggleBackends] = useBackendsCollapsed();
   const [helix, setHelix] = useHelixStatus();
   const refreshHelix = () => helixsrStatus().then(setHelix);
   const [opti, setOpti] = useOptiStatus();
@@ -107,22 +115,36 @@ function Content() {
   };
   const [choice, setChoice] = useState<GameChoice | null>(null);
   const makoGame = Boolean(choice?.split("+").includes("mako"));
-  // MAKO's controls: shown for a MAKO game unless hidden; light or full
+  // MAKO's light controls: shown for a MAKO game unless hidden; all of MAKO's settings are on the settings page
   const [makoHidden, setMakoHidden] = usePersisted(MAKO_HIDDEN_KEY, false);
-  const [makoFull, setMakoFull] = usePersisted(MAKO_FULL_KEY, false);
   const makoShown = makoGame && !makoHidden;
   const toggleMako = () => setMakoHidden(!makoHidden);
-  // once MAKO is first installed (from Backends or its own panel), its settings open in the light view
+  // once MAKO is first installed (from Backends or its own panel), its light controls are shown
   const makoInstalled = backends?.find((b) => b.id === "mako")?.installed;
   const makoWasInstalled = useRef<boolean | undefined>(undefined);
   useEffect(() => {
     if (makoWasInstalled.current === false && makoInstalled) {
-      setMakoFull(false);
       setMakoHidden(false);
     }
     if (makoInstalled !== undefined) makoWasInstalled.current = makoInstalled;
   }, [makoInstalled]);
   const refreshOpti = () => optiscalerStatus().then(setOpti);
+  // the settings page reads these instead of polling them a second time
+  useEffect(
+    () =>
+      publishStatus({
+        helix,
+        opti,
+        fsr4,
+        anr,
+        refreshHelix,
+        refreshOpti,
+        refreshFsr4,
+        refreshAnr,
+      }),
+    [helix, opti, fsr4, anr],
+  );
+  const settings = (tab: "backends" | "mako") => openSettings(tab, selected?.appid ?? null, selected?.name);
   const refreshAll = {
     opti: refreshOpti,
     helix: refreshHelix,
@@ -163,8 +185,7 @@ function Content() {
       <BackendsHeader
         backends={backends}
         helix={helix}
-        collapsed={backendsCollapsed}
-        onToggle={toggleBackends}
+        onOpenSettings={() => settings("backends")}
         jobs={{ opti: opti?.job, helix: helix?.job, fsr4: fsr4?.job, anr: anr?.job }}
         onUpdated={{
           opti: refreshOpti,
@@ -178,26 +199,24 @@ function Content() {
         selected={selected}
         games={games}
         backends={backends}
-        helix={helix}
-        opti={opti}
-        fsr4={fsr4}
-        anr={anr}
         onPick={pick}
         onChoice={setChoice}
         refresh={refreshAll}
       />
-      {/* MAKO Decky's own controls (vendored, GPL-3.0) for a MAKO game, with ours to switch view or hide below */}
+      {/* MAKO Decky's own light controls (vendored, GPL-3.0) for a MAKO game, with ours to open all or hide below */}
       {/* only while the menu is open: its live status polls MAKO's Renderer every few seconds */}
-      {makoShown && visible && <MakoContent variant={makoFull ? "full" : "light"} />}
+      {makoShown && visible && <MakoContent variant="light" />}
       {makoGame && (
         <PanelSection title={makoShown ? undefined : "MAKO"}>
           {makoShown && (
             <PanelSectionRow>
-              <ToggleField
-                label="Show all MAKO settings"
-                checked={makoFull}
-                onChange={setMakoFull}
-              />
+              <ButtonItem
+                layout="below"
+                description="Profiles, models, scaling and the rest of MAKO's settings, on the settings page."
+                onClick={() => settings("mako")}
+              >
+                All MAKO settings
+              </ButtonItem>
             </PanelSectionRow>
           )}
           <PanelSectionRow>
@@ -209,22 +228,6 @@ function Content() {
           </PanelSectionRow>
         </PanelSection>
       )}
-      {/* installs, updates and setup: needed rarely, so below the game */}
-      {!backendsCollapsed && (
-        <BackendsSection
-            backends={backends}
-            helix={helix}
-            onHelixChange={refreshHelix}
-            opti={opti}
-            onOptiChange={refreshOpti}
-            onMakoChange={refreshBackends}
-            fsr4={fsr4}
-            onFsr4Change={refreshFsr4}
-            anr={anr}
-            onAnrChange={refreshAnr}
-        />
-      )}
-      <DebugSection appid={selected?.appid ?? null} choice={choice} helix={helix} />
     </div>
   );
 }
@@ -239,6 +242,7 @@ export default definePlugin(() => {
   const stopFpsWatch = startFpsWatch();
   const repatched = addEventListener<[string]>(GAME_REPATCHED, onGameRepatched);
   reopenAfterUpdate().catch(() => {});
+  routerHook.addRoute(SETTINGS_ROUTE, SettingsPage, { exact: true });
   return {
     name: PLUGIN_NAME,
     titleView: <div className={staticClasses.Title}>MultiFrameGen</div>,
@@ -249,6 +253,7 @@ export default definePlugin(() => {
       stopUpdateCheck();
       stopFpsWatch();
       removeEventListener(GAME_REPATCHED, repatched);
+      routerHook.removeRoute(SETTINGS_ROUTE);
     },
   };
 });

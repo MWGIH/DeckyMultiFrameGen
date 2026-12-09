@@ -37,13 +37,15 @@ class GameFilesTests(unittest.TestCase):
     def test_fsr31_game_gets_everything(self):
         (self.exe / "amd_fidelityfx_upscaler_dx12.dll").write_bytes(b"")
         g = self.choices()
-        self.assertEqual(g["choices"], [c for c in main.backends.GAME_CHOICES if c != "anrfg"])
-        self.assertEqual(g["hidden"], [{"choice": "anrfg", "needs": ["DLSS frame generation"], "reason": None}])
+        anr = ("anrfg", "anrfg+helixsr")
+        self.assertEqual(g["choices"], [c for c in main.backends.GAME_CHOICES if c not in anr])
+        self.assertEqual(g["hidden"], [{"choice": c, "needs": ["DLSS frame generation"], "reason": None} for c in anr])
 
     def test_dlss_frame_generation_game_gets_anr_fg(self):
         (self.exe / "sl.dlss_g.dll").write_bytes(b"")
         g = self.choices()
         self.assertIn("anrfg", g["choices"])
+        self.assertIn("anrfg+helixsr", g["choices"])
         self.assertIn("DLSS frame generation", g["upscalers"])
 
     def test_anr_fgs_own_dlssg_doesnt_count(self):
