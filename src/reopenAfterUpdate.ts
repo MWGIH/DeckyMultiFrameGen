@@ -1,4 +1,5 @@
-import { Navigation, QuickAccessTab } from "@decky/ui";
+import { Navigation, QuickAccessTab, Router } from "@decky/ui";
+import { SETTINGS_ROUTE } from "./settingsPage";
 
 // Decky keeps showing the panel of the copy that was open when the plugin reloads (its active plugin is the old
 // copy's object), so after an update the panel shows the old version's state until it is closed and opened again.
@@ -40,8 +41,19 @@ function takeFlag(): boolean {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// the path open in Steam's main window
+function mainPath(): string {
+  const router = Router as unknown as {
+    WindowStore?: { GamepadUIMainWindowInstance?: { m_history?: { location?: { pathname?: string } } } };
+  };
+  return router.WindowStore?.GamepadUIMainWindowInstance?.m_history?.location?.pathname ?? "";
+}
+
 export async function reopenAfterUpdate() {
   const updated = takeFlag();
+  // the settings page open while the plugin reloaded (an update started from it) is the old copy's: it's closed, so
+  // the panel this copy reopens shows the new version, and Settings opens the new page
+  if (mainPath() === SETTINGS_ROUTE) Navigation.NavigateBack();
   const state = deckyState();
   if (!state) return;
   // Decky adds this copy to its list just after loading it
