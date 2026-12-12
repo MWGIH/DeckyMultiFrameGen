@@ -7,6 +7,7 @@ import { GAME_NOTES } from "../gameNotes";
 import { toaster } from "@decky/api";
 import {
   getGame,
+  makoGameLaunchOptions,
   setGameBackend,
   type Backend,
   type GameChoice,
@@ -203,6 +204,29 @@ export function GameSection({
   const [switching, setSwitching] = useState<GameChoice | null>(null);
   // Switching swaps DLLs and launch options the running game already loaded, so it waits until the game is closed
   const gameRunning = selected?.source === "running";
+
+  // MAKO only runs from the launch options: one left there while Use has no MAKO (e.g. Use set to Off while the game
+  // was uninstalled, then the game reinstalled) is taken out as soon as the game is shown
+  useEffect(() => {
+    if (!selected || !detail?.ok || switching !== null || gameRunning) return;
+    if (parts(detail.backend ?? "none").includes("mako")) return;
+    const id = Number(selected.appid);
+    const gameName = detail.name ?? selected.name ?? "the game";
+    let cancelled = false;
+    readLaunchOptions(id).then(async (current) => {
+      if (cancelled || current === null || !/mako-(?:run|launch)/.test(current)) return;
+      const r = await makoGameLaunchOptions(current, false);
+      if (cancelled || !r.ok || r.launch_options === undefined || r.launch_options === current) return;
+      toast(
+        writeLaunchOptions(id, r.launch_options)
+          ? `MAKO was still in ${gameName}'s launch options, so it was taken out (Use isn't set to MAKO).`
+          : `MAKO is still in ${gameName}'s launch options. Remove it in Steam: ${r.launch_options || "(empty)"}`,
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selected?.appid, detail?.ok, detail?.backend, switching, gameRunning]);
   // Switching takes the previous choice out of the game (OptiScaler and HelixSR can't both be in it)
   const choose = async (choice: GameChoice) => {
     if (!selected || choice === detail?.backend) return;
@@ -215,7 +239,8 @@ export function GameSection({
     setSwitching(choice);
     // One toast per change, once it's done: the panel shows the progress meanwhile
     try {
-      const current = detail?.installed ? await readLaunchOptions(id) : null;
+      // Steam keeps a game's launch options while it's uninstalled, so MAKO's launcher is taken out (or put in) then too
+      const current = await readLaunchOptions(id);
       const r = await setGameBackend(
         selected.appid,
         choice,

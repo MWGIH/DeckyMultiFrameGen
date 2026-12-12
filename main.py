@@ -322,6 +322,13 @@ def _with_mako(options: str) -> str:
     return f"{runner} %command% {base}".strip()
 
 
+def _mako_for_choice(choice: str, launch: str) -> str:
+    """Launch options with MAKO's launcher only when the game choice has MAKO (and MAKO is installed to start it)."""
+    if "mako" not in choice.split("+"):
+        return _without_mako(launch) if _MAKO_RUNNER.search(launch + " ") else launch
+    return _with_mako(launch) if Path(_mako_runner()).is_file() else launch
+
+
 async def _clear_game(appid: str, folder: str, keep: str, launch: str) -> dict:
     """Removes every backend not in keep (a game choice, e.g. "optiscaler+mako") from the game, since they would
     conflict (OptiScaler and HelixSR use the same DLL slot), and puts MAKO's launcher in the launch options when keep
@@ -375,10 +382,8 @@ async def _clear_game(appid: str, folder: str, keep: str, launch: str) -> dict:
             decky.logger.info(f"Leftovers cleaned in {appid}: {left}")
             removed.append("leftover OptiScaler/HelixSR files")
     if "mako" not in keeps and _MAKO_RUNNER.search(new_launch + " "):
-        new_launch = _without_mako(new_launch)
         removed.append("MAKO")
-    elif "mako" in keeps and Path(_mako_runner()).is_file():
-        new_launch = _with_mako(new_launch)
+    new_launch = _mako_for_choice(keep, new_launch)
     return {"ok": True, "removed": removed,
             "launch_options": new_launch if new_launch != launch else None}
 
@@ -927,6 +932,14 @@ class Plugin:
                 cleared = await _clear_game(appid, folder, backend, current_launch_options)
                 if not cleared["ok"]:
                     return {"ok": False, "message": cleared["error"]}
+            else:
+                # not installed: no files to change, but Steam keeps the launch options through an uninstall and
+                # reinstall, so MAKO's launcher must still go (or come) with the choice
+                new = _mako_for_choice(backend, current_launch_options)
+                if new != current_launch_options:
+                    cleared["launch_options"] = new
+                    if "mako" not in backend.split("+"):
+                        cleared["removed"].append("MAKO")
         SETTINGS.set_game_choice(appid, backend)
         # OptiScaler is patched in as soon as the game is set to a choice with it
         opti = None
