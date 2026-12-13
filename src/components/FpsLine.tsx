@@ -39,9 +39,18 @@ function ignoredText(s: FpsSummary): string {
   if (s.warmup_s >= 1) why.push("start-up");
   if (s.stalled_s >= 1) why.push("loading or paused");
   if ((s.qam_s ?? 0) >= 1) why.push("this menu open");
-  if (s.menus_s >= 1) why.push(`menus at ${Math.round(s.top_fps ?? 0)} FPS`);
+  if (s.menus_s >= 1) why.push(`menus at ${Math.round(s.menu_fps ?? s.top_fps ?? 0)} FPS`);
   return `${duration(s.ignored_s)} left out (${why.join(", ")})`;
 }
+
+// The session's FPS every 30 s, menus left out in brackets, so a wrong guess is easy to spot
+const TIMELINE_MAX = 80;
+export const timelineText = (s: FpsSummary | undefined | null): string => {
+  const t = s?.timeline ?? [];
+  if (!t.length) return "";
+  const shown = t.slice(-TIMELINE_MAX).map(([, f, m]) => (m ? `[${f}]` : `${f}`));
+  return `FPS every 30 s${t.length > TIMELINE_MAX ? " (last 40 min)" : ""}, menus left out in brackets: ${shown.join(" ")}`;
+};
 
 // Frame times: the average restates the FPS (1000 / FPS); the 1% low says how smooth it was
 export const pacingText = (s: FpsSummary | undefined | null): string => {
@@ -189,6 +198,7 @@ export function FpsLine({
   const info = [
     about,
     pacing ? `${pacing}. ${PACING_INFO}` : PACING_INFO,
+    timelineText(running && status.live ? status.live : last),
     "Frame gen set in the game (Settings, Game options): the game's own frame generation, saved with the FPS result.",
     `Measure FPS: ${MEASURE_INFO}`,
     `Share FPS results: ${SHARE_DESCRIPTION}`,
