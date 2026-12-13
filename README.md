@@ -315,7 +315,8 @@ after 90 days without a shared result).
 **Why it helps:** finding the best upscaler and frame gen combination for a game takes trial and error. With **Show
 community FPS** on (only while you share), you see what others get with the same game and device next to your own
 results, for example "72 FPS (you) · Community: 68 FPS (41 reports)". A result shows once it has 3 reports. The
-community totals can only be read by devices that share and by signed-in users of authorised apps.
+per-game community totals (counts and averages, nothing about who sent them) are public, so other apps such as GOS
+Companion can show them too.
 
 The server code is in [telemetry/](telemetry/).
 

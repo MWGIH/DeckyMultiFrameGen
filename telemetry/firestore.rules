@@ -1,15 +1,15 @@
 rules_version = '2';
 // Only the Cloud Functions (admin SDK) write the MultiFrameGen stats. The per-game community FPS totals
-// (fps_games/{appid}: no IDs, no per-person data) can be read by signed-in users of this Firebase project's apps
-// (e.g. GOS Companion, with Firebase Authentication). The plugin reads them through the community function, which
-// asks for a sharing key that only devices sharing their own results get. Nothing else can be read.
+// (fps_games/{appid}: no IDs, no per-person data) are publicly readable, so apps such as GOS Companion can show
+// them to users who aren't signed in (Martin's decision, 2026-12-13). Everything else (installs, removals,
+// fps_reports, fps_sharers) can't be read or written by anyone but the functions.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /{document=**} {
       allow read, write: if false;
     }
     match /fps_games/{appid} {
-      allow get, list: if request.auth != null;
+      allow read: if true;
     }
   }
 }

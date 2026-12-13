@@ -5,7 +5,7 @@
 //   fps_reports/{auto}     one shared FPS result each (Share FPS results): appid, choice, fg, avg_fps, low1_fps (1.18.3+), counted_s, device,
 //                          version, received_at; no install ID
 //   fps_games/{appid}      community totals per game: results[`${choice}|${fg}|${device}`] = {choice, fg, device,
-//                          count, sum, avg}; the only thing the Firestore rules let signed-in app users read
+//                          count, sum, avg}; the only thing the Firestore rules let anyone read
 //   fps_sharers/{key}      one per device that shares FPS: just expire_at (TTL, 90 days after its last result).
 //                          The key is never stored with results; it only lets the community function answer
 //                          devices that share their own results.
