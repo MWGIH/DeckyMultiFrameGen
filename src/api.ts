@@ -609,6 +609,8 @@ export type FpsSummary = {
   qam_s?: number; // Quick Access Menu open (frame generation pauses then)
   top_fps: number | null;
   menus_left_out: boolean;
+  menu_fps?: number | null; // average FPS of what was left out as menus
+  timeline?: [number, number, number][]; // [seconds in, FPS, 1 when mostly menus] every 30 s
   started: number;
   length_s: number;
 };

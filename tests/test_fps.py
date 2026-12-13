@@ -64,6 +64,37 @@ class SummarizeTests(unittest.TestCase):
         self.assertEqual(s["ignored_s"], 30.0)
         self.assertEqual(s["avg_fps"], 45.0)
 
+    def test_uncapped_menus_left_out(self):
+        # Ace Combat 8: menus run uncapped (50-70, never pinned near one top) next to ~20 FPS gameplay
+        spec = []
+        for i in range(60):
+            spec.append((50 + (i * 7) % 21, 1))       # 1 min of menus, 50-70 FPS
+        for i in range(300):
+            spec.append((18 + (i * 3) % 6, 1))        # 5 min of gameplay, 18-23 FPS
+        for i in range(40):
+            spec.append((55 + (i * 5) % 15, 1))       # menus again
+        s = fps.summarize(windows(spec))
+        self.assertTrue(s["menus_left_out"])
+        self.assertEqual(s["menus_s"], 100.0)
+        self.assertLess(s["avg_fps"], 21)
+        self.assertGreater(s["menu_fps"], 50)
+        self.assertTrue(any(p[2] for p in s["timeline"]))
+        self.assertFalse(all(p[2] for p in s["timeline"]))
+
+    def test_moderate_fps_changes_stay(self):
+        # outdoors about 28, indoors about 45 (varying, not at a cap): both gameplay
+        indoors = [(38 + (i * 5) % 15, 1) for i in range(60)]
+        s = fps.summarize(windows([(28, 120)] + indoors + [(28, 120)] + indoors))
+        self.assertFalse(s["menus_left_out"])
+        self.assertEqual(s["counted_s"], 360.0)
+
+    def test_short_fast_peaks_stay(self):
+        spec = []
+        for _ in range(30):
+            spec += [(20, 9), (60, 1)]   # 1-second spikes (a cutscene cut, a loading frame burst)
+        s = fps.summarize(windows(spec))
+        self.assertFalse(s["menus_left_out"])
+
     def test_no_frame_times_no_low(self):
         s = fps.summarize(windows([(45, 60)]))
         self.assertEqual(s["avg_ms"], 22.2)
