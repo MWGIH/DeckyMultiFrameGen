@@ -16,11 +16,12 @@ from pathlib import Path
 GITHUB = "https://api.github.com/repos"
 SELF_REPO = "MWGIH/DeckyMultiFrameGen"
 SELF_ZIP = "Decky-MultiFrameGen.zip"
-FRAMEGEN_REPO = "xXJSONDeruloXx/Decky-Framegen"
+# OptiScaler itself (Martin 2026-12-13: follow OptiScaler's own releases, not Decky Framegen's)
+OPTISCALER_REPO = "optiscaler/OptiScaler"
 MAKO_REPO = "eugeniosegala/MAKO"
 
 # The upstream versions vendored into this release of the plugin
-FRAMEGEN_VENDORED = "0.17"
+OPTISCALER_VENDORED = "0.9.4"
 MAKO_VENDORED = "5.5.0"
 
 

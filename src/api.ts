@@ -516,7 +516,7 @@ export type PartUpdate = {
   installed?: string | null;
   available?: string | null;
   update_available?: boolean;
-  latest?: string | null; // newest upstream release (Decky Framegen, MAKO)
+  latest?: string | null; // newest upstream release (OptiScaler, MAKO)
   newer_upstream?: boolean;
 };
 export type Updates = {

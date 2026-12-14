@@ -1567,7 +1567,7 @@ class Plugin:
         async def optiscaler():
             installed = backends.optiscaler_status(HOME)["version"]
             bundled = OPTISCALER_ARCHIVE_ASSET["version"]
-            up = await asyncio.to_thread(updates.upstream, updates.FRAMEGEN_REPO, updates.FRAMEGEN_VENDORED)
+            up = await asyncio.to_thread(updates.upstream, updates.OPTISCALER_REPO, updates.OPTISCALER_VENDORED)
             return {"installed": installed, "available": bundled,
                     "update_available": bool(installed) and installed != bundled, **up}
 
