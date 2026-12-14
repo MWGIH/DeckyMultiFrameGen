@@ -43,6 +43,11 @@ const FSR4_FILES: { value: OptiFsr4Files; label: string; hint: string }[] = [
     hint: "Cyboman's lossy FSR 4.1.2 Lite build for Steam Deck / RDNA2 iGPUs: about 13–22% faster than AMD Lite; picture is close to Lite's, not identical. Single-player only.",
   },
   {
+    value: "opti095",
+    label: "OptiScaler 0.9.5 + FSR 4.1.2 (AMD)",
+    hint: "OptiScaler's newest official release (0.9.5) with AMD's FSR 4.1.2 full INT8 model for RDNA 2. The first time, OptiScaler 0.9.5 (about 70 MB) is downloaded from OptiScaler's GitHub and AMD's FSR 4.1.2 file (about 43 MB, shared with the Lite option) from AMD's own driver installer, which means you accept AMD's software licence. DirectX 12 games. Not yet tested on the Steam Deck.",
+  },
+  {
     value: "plain",
     label: "Without the FSR 4.1 Deck files",
     hint: "For a game that won't start with OptiScaler: stock OptiScaler 0.9.4 with FSR 4.0.2.",

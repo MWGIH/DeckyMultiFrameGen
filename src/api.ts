@@ -225,6 +225,7 @@ export type OptiFsr4Files =
   | "lite"
   | "lossy"
   | "lite-lossy"
+  | "opti095"
   | "plain";
 export type OptiFsr4State = {
   ok: boolean;

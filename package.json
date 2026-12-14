@@ -1,6 +1,6 @@
 {
   "name": "decky-multi-framegen",
-  "version": "1.18.11",
+  "version": "1.19.0",
   "description": "Install and pick OptiScaler, HelixSR or MAKO frame generation per game from one Decky plugin.",
   "type": "module",
   "scripts": {
