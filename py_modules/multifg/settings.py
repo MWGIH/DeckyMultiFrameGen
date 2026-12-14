@@ -32,6 +32,17 @@ class Settings:
         data["test_builds"] = bool(on)
         self.save(data)
 
+    def hide_opti_splash(self) -> bool:
+        """OptiScaler's "press Insert" start-up message is hidden in the games (hidden by default, Martin's pick: some
+        games show it again and again while playing)."""
+        value = self.load().get("hide_opti_splash")
+        return True if value is None else bool(value)
+
+    def set_hide_opti_splash(self, on: bool) -> None:
+        data = self.load()
+        data["hide_opti_splash"] = bool(on)
+        self.save(data)
+
     def setup_done(self) -> bool:
         """The first-time install setup was finished or skipped (the panel stops offering it)."""
         return bool(self.load().get("setup_done"))

@@ -24,9 +24,11 @@ OPTISCALER_HELIXSR = f"{OPTISCALER}+{HELIXSR}"
 OPTISCALER_HELIXSR_MAKO = f"{OPTISCALER}+{HELIXSR}+{MAKO}"
 # FSR4 Injector puts AMD's own FSR 4 library next to the game's FSR 3.1 DLL; MAKO can generate frames after it
 FSR4INJECTOR_MAKO = f"{FSR4INJECTOR}+{MAKO}"
-# ANR FG (Apex Neural Rendering) comes with its own OptiScaler build and is a frame generator itself: on its own only
+# ANR FG (Apex Neural Rendering) comes with its own OptiScaler build and is a frame generator itself. Its OptiScaler
+# (upstream, newer than Decky Framegen's) can load HelixSR's HLX FSR 4 as its FSR 3.X upscaler (multifg.helix_opti)
+ANRFG_HELIXSR = f"{ANRFG}+{HELIXSR}"
 GAME_CHOICES = ("none", OPTISCALER, HELIXSR, MAKO, OPTISCALER_MAKO, HELIXSR_MAKO, OPTISCALER_HELIXSR,
-                OPTISCALER_HELIXSR_MAKO, FSR4INJECTOR, FSR4INJECTOR_MAKO, ANRFG)
+                OPTISCALER_HELIXSR_MAKO, FSR4INJECTOR, FSR4INJECTOR_MAKO, ANRFG, ANRFG_HELIXSR)
 
 UPSTREAM = {
     OPTISCALER: {

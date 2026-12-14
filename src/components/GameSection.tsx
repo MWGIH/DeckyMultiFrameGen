@@ -4,18 +4,16 @@ import { BelowDropdown, openPicker } from "./BelowDropdown";
 import { ProgressRow } from "./ProgressRow";
 import { FpsLine } from "./FpsLine";
 import { GAME_NOTES } from "../gameNotes";
-import { toaster } from "@decky/api";
+import { toaster, useQuickAccessVisible } from "@decky/api";
 import {
   getGame,
+  helixsrGameStatus,
+  makoGameLaunchOptions,
   setGameBackend,
   type Backend,
   type GameChoice,
   type GameDetail,
-  type Fsr4Status,
-  type AnrStatus,
   type GameSummary,
-  type HelixStatus,
-  type OptiStatus,
 } from "../api";
 import type { SelectedGame } from "../hooks/useSelectedGame";
 import {
@@ -27,12 +25,9 @@ import {
   withLauncherSkip,
   writeLaunchOptions,
 } from "../launchOptions";
-import { HelixSRGame } from "./HelixSRGame";
-import { OptiScalerGame } from "./OptiScaler";
 import { MakoGame } from "./MakoGame";
-import { HelixInOptiGame } from "./HelixInOpti";
-import { Fsr4Game } from "./FSR4Injector";
-import { AnrGame } from "./ANRFG";
+import { gamePanelsAbout, hasGamePanels } from "./GamePanels";
+import { openSettings } from "../settingsPage";
 import { useShowAll } from "../showAll";
 import { GameFolder } from "./GameFolder";
 import { defaultProxyDll } from "../optiscalerOptions";
@@ -57,12 +52,14 @@ const CHOICE_LABELS: Record<GameChoice, string> = {
   fsr4injector: "FSR4 Injector (FSR 3.1+ games)",
   "fsr4injector+mako": "FSR4 Injector + MAKO (FSR 3.1+ games)",
   anrfg: "ANR FG (DLSS frame generation games)",
+  "anrfg+helixsr": "ANR FG + HelixSR (DLSS frame generation games)",
 };
 
 // The Use list's order (Martin's pick): Off, ANR FG, FSR4 Injector, then combined options, single methods last
 const CHOICE_ORDER: GameChoice[] = [
   "none",
   "anrfg",
+  "anrfg+helixsr",
   "fsr4injector",
   "helixsr+mako",
   "optiscaler+helixsr+mako",
@@ -91,7 +88,11 @@ const SETUP: Record<GameChoice, [string, string]> = {
   fsr4injector: ["FSR 4 (FSR4 Injector)", "game's own"],
   "fsr4injector+mako": ["FSR 4 (FSR4 Injector)", "MAKO"],
   anrfg: ["game's own", "ANR FG (only while DLSS FG is on in the game)"],
+  "anrfg+helixsr": ["HLX FSR 4 in ANR FG's OptiScaler", "ANR FG (only while DLSS FG is on in the game)"],
 };
+
+// a Use choice's name without its note, e.g. "FSR4 Injector + MAKO"
+export const choiceLabel = (c: GameChoice) => CHOICE_LABELS[c].replace(/ \(.*\)$/, "");
 
 function setupSummary(choice: GameChoice, running: boolean): string {
   const [up, fg] = SETUP[choice] ?? ["", ""];
@@ -135,10 +136,6 @@ type Props = {
   selected: SelectedGame;
   games: GameSummary[];
   backends: Backend[] | null;
-  helix: HelixStatus | null;
-  opti: OptiStatus | null;
-  fsr4: Fsr4Status | null;
-  anr: AnrStatus | null;
   onPick: (appid: string) => void;
   onChoice: (choice: GameChoice | null) => void;
   refresh: InstallRefresh;
@@ -148,10 +145,6 @@ export function GameSection({
   selected,
   games,
   backends,
-  helix,
-  opti,
-  fsr4,
-  anr,
   onPick,
   onChoice,
   refresh,
@@ -212,9 +205,50 @@ export function GameSection({
   const [switching, setSwitching] = useState<GameChoice | null>(null);
   // Switching swaps DLLs and launch options the running game already loaded, so it waits until the game is closed
   const gameRunning = selected?.source === "running";
-  const [optiChanged, setOptiChanged] = useState(0);
-  // the game whose OptiScaler patch just failed on choosing Use, so its panel doesn't patch it again by itself
-  const [optiFailed, setOptiFailed] = useState<string | null>(null);
+
+  // MAKO only runs from the launch options: one left there while Use has no MAKO (e.g. Use set to Off while the game
+  // was uninstalled, then the game reinstalled) is taken out as soon as the game is shown
+  useEffect(() => {
+    if (!selected || !detail?.ok || switching !== null || gameRunning) return;
+    if (parts(detail.backend ?? "none").includes("mako")) return;
+    const id = Number(selected.appid);
+    const gameName = detail.name ?? selected.name ?? "the game";
+    let cancelled = false;
+    readLaunchOptions(id).then(async (current) => {
+      if (cancelled || current === null || !/mako-(?:run|launch)/.test(current)) return;
+      const r = await makoGameLaunchOptions(current, false);
+      if (cancelled || !r.ok || r.launch_options === undefined || r.launch_options === current) return;
+      toast(
+        writeLaunchOptions(id, r.launch_options)
+          ? `MAKO was still in ${gameName}'s launch options, so it was taken out (Use isn't set to MAKO).`
+          : `MAKO is still in ${gameName}'s launch options. Remove it in Steam: ${r.launch_options || "(empty)"}`,
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selected?.appid, detail?.ok, detail?.backend, switching, gameRunning]);
+  // HelixSR / HelixSR + MAKO chosen but HelixSR not in the game: choosing doesn't put it in a game with anti-cheat
+  // (or it failed), so a note under Use says so until it's installed from Game options
+  const visible = useQuickAccessVisible();
+  const [helixMissing, setHelixMissing] = useState<{ anticheat: string[] } | null>(null);
+  const helixAlone = detail?.backend === "helixsr" || detail?.backend === "helixsr+mako";
+  const helixReady = Boolean(backends?.find((b) => b.id === "helixsr")?.installed);
+  useEffect(() => {
+    setHelixMissing(null);
+    if (!selected || !detail?.ok || !detail.installed || !helixAlone || !helixReady || switching !== null || !visible)
+      return;
+    let cancelled = false;
+    helixsrGameStatus(selected.appid)
+      .then((g) => {
+        if (!cancelled && g.ok && g.found && !g.installed) setHelixMissing({ anticheat: g.anticheat ?? [] });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [selected?.appid, detail?.ok, detail?.installed, detail?.backend, helixReady, switching, visible]);
+
   // Switching takes the previous choice out of the game (OptiScaler and HelixSR can't both be in it)
   const choose = async (choice: GameChoice) => {
     if (!selected || choice === detail?.backend) return;
@@ -225,10 +259,10 @@ export function GameSection({
     const id = Number(selected.appid);
     const gameName = detail?.name ?? selected.name ?? "the game";
     setSwitching(choice);
-    setOptiFailed(null);
     // One toast per change, once it's done: the panel shows the progress meanwhile
     try {
-      const current = detail?.installed ? await readLaunchOptions(id) : null;
+      // Steam keeps a game's launch options while it's uninstalled, so MAKO's launcher is taken out (or put in) then too
+      const current = await readLaunchOptions(id);
       const r = await setGameBackend(
         selected.appid,
         choice,
@@ -236,7 +270,6 @@ export function GameSection({
         defaultProxyDll(selected.appid),
       );
       if (r.ok) {
-        if (r.opti && !r.opti.ok) setOptiFailed(selected.appid);
         setDetail((d) => (d ? { ...d, backend: choice } : d));
         const problems: string[] = [];
         const hints: string[] = [];
@@ -256,18 +289,23 @@ export function GameSection({
           else problems.push(`FSR4 Injector wasn't put in: ${r.fsr4.error}`);
         }
         if (r.anr) {
-          if (r.anr.ok) hints.push("Turn on DLSS frame generation in the game.");
+          if (r.anr.ok)
+            hints.push(
+              choice === "anrfg+helixsr"
+                ? "Pick DLSS upscaling and DLSS frame generation in the game: HLX FSR 4 upscales, ANR FG makes the frames."
+                : "Turn on DLSS frame generation in the game.",
+            );
           else problems.push(`ANR FG wasn't put in: ${r.anr.error}`);
         }
         if (r.helix) {
-          if (!r.helix.ok) problems.push(`HelixSR wasn't put in: ${r.helix.error}`);
+          if (r.helix.skipped === "anticheat") problems.push(`HelixSR isn't in it yet: ${r.helix.error}`);
+          else if (!r.helix.ok) problems.push(`HelixSR wasn't put in: ${r.helix.error}`);
           else if (r.helix.route === "scaler")
             hints.push("Select DLSS in the game (or FSR / XeSS without DLSS); Insert opens HelixSR's menu.");
           else hints.push("Select AMD FSR as the game's upscaler.");
         }
         if (r.helix_in_opti && !r.helix_in_opti.ok)
           problems.push(`HelixSR wasn't added to OptiScaler: ${r.helix_in_opti.error}`);
-        setOptiChanged((n) => n + 1);
         const what =
           choice === "none"
             ? `${CHOICE_LABELS[detail?.backend ?? "none"].replace(/ \(.*\)$/, "")} removed from ${gameName}.`
@@ -394,6 +432,26 @@ export function GameSection({
         </ButtonItem>
       </PanelSectionRow>
     )}
+    {helixMissing && switching === null && selected && (
+      <PanelSectionRow>
+        <ButtonItem
+          layout="below"
+          label={
+            helixMissing.anticheat.length
+              ? `⚠️ HelixSR isn't in the game: it uses ${helixMissing.anticheat.join(", ")}`
+              : "⚠️ HelixSR isn't in the game yet"
+          }
+          description={
+            helixMissing.anticheat.length
+              ? `Games with anti-cheat don't get HelixSR by itself: changing game files can get you banned online, and Easy Anti-Cheat stopped Gears of War: E-Day with HelixSR's FSR drop-in.${parts(detail?.backend).includes("mako") ? " MAKO is on." : ""} To use HelixSR anyway, press Install HelixSR in Game options. OptiScaler + HelixSR ran fine in Gears of War: E-Day.`
+              : "Install it from Game options."
+          }
+          onClick={() => openSettings("game", selected.appid, name)}
+        >
+          Open Game options
+        </ButtonItem>
+      </PanelSectionRow>
+    )}
     {installingHere && (
       <PanelSectionRow>
         <Field
@@ -492,45 +550,16 @@ export function GameSection({
           ) : (
             useRows
           )}
-          {detail?.ok &&
-            detail.installed &&
-            parts(detail.backend).includes("helixsr") &&
-            !parts(detail.backend).includes("optiscaler") && (
-              <HelixSRGame appid={selected.appid} helix={helix} />
-            )}
-          {detail?.ok &&
-            detail.installed &&
-            parts(detail.backend).includes("optiscaler") && (
-              <OptiScalerGame
-                appid={selected.appid}
-                status={opti}
-                running={gameRunning}
-                autoPatch={switching === null && optiFailed !== selected.appid}
-                refresh={optiChanged}
-                onChange={() => setOptiChanged((n) => n + 1)}
-              />
-            )}
-          {detail?.ok &&
-            detail.installed &&
-            parts(detail.backend).includes("optiscaler") &&
-            parts(detail.backend).includes("helixsr") && (
-              <HelixInOptiGame
-                appid={selected.appid}
-                helix={helix}
-                refresh={optiChanged}
-              />
-            )}
-          {detail?.ok &&
-            detail.installed &&
-            parts(detail.backend).includes("fsr4injector") && (
-              <Fsr4Game
-                key={`${selected.appid}:${detail.backend}`}
-                appid={selected.appid}
-                status={fsr4}
-              />
-            )}
-          {detail?.ok && detail.installed && detail.backend === "anrfg" && (
-            <AnrGame key={selected.appid} appid={selected.appid} status={anr} />
+          {detail?.ok && detail.installed && (
+            <PanelSectionRow>
+              <ButtonItem
+                layout="below"
+                description={`Frame gen set in the game${hasGamePanels(detail.backend) ? `; ${gamePanelsAbout(detail.backend)}` : "."} On the settings page.`}
+                onClick={() => openSettings("game", selected.appid, name)}
+              >
+                Game options
+              </ButtonItem>
+            </PanelSectionRow>
           )}
           {detail?.ok &&
             detail.installed &&

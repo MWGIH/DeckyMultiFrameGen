@@ -10,6 +10,7 @@ Results are kept only in the plugin's settings folder (fps.json), per game and U
 
 import asyncio
 import json
+import math
 import os
 import pwd
 import statistics
@@ -67,16 +68,88 @@ MIN_GAMEPLAY_S = 30.0   # pinned stretches are only left out when the dips add u
 MIN_SEGMENT_S = 60.0    # after a frame gen change, a stretch needs this much counted to be kept
 
 
-def summarize(windows: list[tuple[float, int, float]]) -> dict:
-    """windows: (seconds since the session started, frames, seconds of frames) per window, in order.
+LOW_SHARE = 0.01        # "1% low": the frame time the slowest 1% of counted frames reach (99th percentile)
 
-    Menus and pause screens usually run at the display's refresh rate or the FPS cap while gameplay runs lower.
-    So when a session has long stretches pinned at its top FPS and also big dips below it, only the dips are
-    gameplay and the pinned stretches are left out. A game that sits at the top the whole time keeps everything."""
+
+def frame_pacing(times_ms: list[float]) -> dict:
+    """Smoothness of the counted frames. The average frame time only restates the average FPS (1000 / FPS), so
+    the 1% low is what tells a smooth 60 from a stuttery one: the slowest 1% of frames take at least
+    low1_ms, which feels like low1_fps."""
+    if len(times_ms) < 100:
+        return {"low1_ms": None, "low1_fps": None}
+    ordered = sorted(times_ms)
+    p99 = ordered[min(len(ordered) - 1, int(len(ordered) * (1 - LOW_SHARE)))]
+    return {"low1_ms": round(p99, 1), "low1_fps": round(1000.0 / p99, 1) if p99 > 0 else None}
+
+
+MENU_RATIO = 1.8        # menus that aren't capped: a stretch running this many times faster than the gameplay around it
+TIMELINE_STEP_S = 30.0  # the saved timeline averages this many seconds per point
+
+
+def _runs(flags: list[bool], secs: list[float], min_s: float) -> list[bool]:
+    """flags kept only where they form runs of at least min_s seconds in a row."""
+    out = [False] * len(flags)
+    i = 0
+    while i < len(flags):
+        if flags[i]:
+            j = i
+            while j < len(flags) and flags[j]:
+                j += 1
+            if sum(secs[i:j]) >= min_s:
+                out[i:j] = [True] * (j - i)
+            i = j
+        else:
+            i += 1
+    return out
+
+
+def _split(rates: list[float], secs: list[float]) -> float | None:
+    """The FPS that best splits the windows in two groups (Otsu's method on log FPS, weighted by time):
+    windows at or above it are the fast group. None when there's nothing to split."""
+    pts = sorted(zip((math.log(r) for r in rates), secs))
+    total = sum(w for _, w in pts)
+    mean_all = sum(v * w for v, w in pts) / total
+    best, cut, w0, s0 = 0.0, None, 0.0, 0.0
+    for i in range(len(pts) - 1):
+        w0 += pts[i][1]
+        s0 += pts[i][0] * pts[i][1]
+        if pts[i][0] == pts[i + 1][0]:
+            continue
+        w1 = total - w0
+        m0, m1 = s0 / w0, (mean_all * total - s0) / w1
+        between = w0 * w1 * (m0 - m1) ** 2
+        if between > best:
+            best, cut = between, math.exp((pts[i][0] + pts[i + 1][0]) / 2)
+    return cut
+
+
+def _median(values: list[tuple[float, float]]) -> float:
+    """Time-weighted median of (value, seconds)."""
+    values = sorted(values)
+    half, acc = sum(w for _, w in values) / 2, 0.0
+    for v, w in values:
+        acc += w
+        if acc >= half:
+            return v
+    return values[-1][0]
+
+
+def summarize(windows: list[tuple]) -> dict:
+    """windows: (seconds since the session started, frames, seconds of frames[, frame times in ms]) per window,
+    in order. The frame times, where a window has them, give the 1% low (frame_pacing).
+
+    Menus and pause screens leave the gameplay's FPS behind, so they're left out in two ways:
+    - pinned: long stretches at the session's top FPS (the refresh rate or an FPS cap) when the session also has
+      big dips below it. A game that sits at the top the whole time keeps everything.
+    - fast: menus that aren't capped. When the windows fall in two groups, the fast one running MENU_RATIO times the
+      slow one's FPS or more, stretches of PINNED_RUN_S or more in the fast group are menus (Ace Combat 8's run
+      around 60 FPS next to 20 FPS gameplay). Short peaks in gameplay stay."""
     out = {"avg_fps": None, "counted_s": 0.0, "ignored_s": 0.0, "warmup_s": 0.0, "stalled_s": 0.0,
-           "menus_s": 0.0, "top_fps": None, "menus_left_out": False}
-    rest = []
-    for start, frames, secs in windows:
+           "menus_s": 0.0, "top_fps": None, "menus_left_out": False, "menu_fps": None, "avg_ms": None,
+           "low1_ms": None, "low1_fps": None, "timeline": []}
+    rest, times, starts = [], [], []
+    for w in windows:
+        start, frames, secs = w[0], w[1], w[2]
         if secs <= 0:
             continue
         if start < WARMUP_S:
@@ -85,34 +158,50 @@ def summarize(windows: list[tuple[float, int, float]]) -> dict:
             out["stalled_s"] += secs
         else:
             rest.append((frames, secs))
+            times.append(w[3] if len(w) > 3 else [])
+            starts.append(start)
     if rest:
-        rates = sorted(f / s for f, s in rest)
+        rates_by_win = [f / s for f, s in rest]
+        secs_by_win = [s for _, s in rest]
+        rates = sorted(rates_by_win)
         top = rates[min(len(rates) - 1, int(len(rates) * 0.95))]
         out["top_fps"] = round(top, 1)
-        pinned = [f / s >= top * PINNED_SHARE for f, s in rest]
-        # only runs of PINNED_RUN_S seconds or more count as menus, a short peak in gameplay doesn't
-        menu = [False] * len(rest)
-        i = 0
-        while i < len(rest):
-            if pinned[i]:
-                j = i
-                while j < len(rest) and pinned[j]:
-                    j += 1
-                if sum(sec for _, sec in rest[i:j]) >= PINNED_RUN_S:
-                    menu[i:j] = [True] * (j - i)
-                i = j
-            else:
-                i += 1
-        dips_s = sum(s for (f, s) in rest if f / s <= top * DIP_RATIO)
-        if any(menu) and dips_s >= MIN_GAMEPLAY_S:
+        # pinned at the top for PINNED_RUN_S or more: a capped menu (a short peak in gameplay doesn't count)
+        pinned = _runs([r >= top * PINNED_SHARE for r in rates_by_win], secs_by_win, PINNED_RUN_S)
+        dips_s = sum(s for r, s in zip(rates_by_win, secs_by_win) if r <= top * DIP_RATIO)
+        menu = pinned if any(pinned) and dips_s >= MIN_GAMEPLAY_S else [False] * len(rest)
+        # uncapped menus: a fast group well above the slow (gameplay) group
+        cut = _split(rates_by_win, secs_by_win)
+        if cut is not None:
+            slow = [(r, s) for r, s in zip(rates_by_win, secs_by_win) if r < cut]
+            fast = [(r, s) for r, s in zip(rates_by_win, secs_by_win) if r >= cut]
+            if slow and fast and sum(s for _, s in slow) >= MIN_GAMEPLAY_S \
+                    and _median(fast) >= MENU_RATIO * _median(slow):
+                runs = _runs([r >= cut for r in rates_by_win], secs_by_win, PINNED_RUN_S)
+                menu = [a or b for a, b in zip(menu, runs)]
+        if any(menu):
             out["menus_left_out"] = True
-            out["menus_s"] = sum(s for (f, s), m in zip(rest, menu) if m)
-            rest = [w for w, m in zip(rest, menu) if not m]
+            out["menus_s"] = sum(s for s, m in zip(secs_by_win, menu) if m)
+            mf = sum(f for (f, _), m in zip(rest, menu) if m)
+            out["menu_fps"] = round(mf / out["menus_s"], 1) if out["menus_s"] else None
+        # a coarse timeline for the i dialog: average FPS per TIMELINE_STEP_S, and whether it was mostly menus
+        buckets: dict[int, list[float]] = {}
+        for st, (f, s), m in zip(starts, rest, menu):
+            b = buckets.setdefault(int(st // TIMELINE_STEP_S), [0.0, 0.0, 0.0])
+            b[0] += f
+            b[1] += s
+            b[2] += s if m else 0.0
+        out["timeline"] = [[int(k * TIMELINE_STEP_S), round(f / s), 1 if ms * 2 > s else 0]
+                           for k, (f, s, ms) in sorted(buckets.items()) if s > 0]
+        rest = [w for w, m in zip(rest, menu) if not m]
+        times = [t for t, m in zip(times, menu) if not m]
         frames = sum(f for f, _ in rest)
         secs = sum(s for _, s in rest)
         if secs > 0:
             out["avg_fps"] = round(frames / secs, 1)
+            out["avg_ms"] = round(1000.0 * secs / frames, 1) if frames else None
             out["counted_s"] = secs
+            out.update(frame_pacing([t for ts in times for t in ts]))
     out["ignored_s"] = out["warmup_s"] + out["stalled_s"] + out["menus_s"]
     for k in ("counted_s", "ignored_s", "warmup_s", "stalled_s", "menus_s"):
         out[k] = round(out[k], 1)
@@ -127,7 +216,8 @@ class Session:
         self.choice = choice
         self.started = time.time() if now is None else now
         self.mono_start = time.monotonic()
-        self.windows: list[tuple[float, int, float]] = []
+        self.windows: list[tuple] = []   # (start, frames, seconds, frame times in ms)
+        self._times: list[float] = []
         self._frames = 0
         self._secs = 0.0
         self._win_start: float | None = None
@@ -161,13 +251,14 @@ class Session:
         if frametime_s >= WINDOW_S:
             # one frame took a second or more: a stall (loading), a window of its own
             self._close()
-            self.windows.append((at, 1, frametime_s))
+            self.windows.append((at, 1, frametime_s, [frametime_s * 1000.0]))
             return True
         self._weight = weight
         if self._win_start is None:
             self._win_start = at
         self._frames += 1
         self._secs += frametime_s
+        self._times.append(round(frametime_s * 1000.0, 2))
         if self._secs >= WINDOW_S:
             self._close()
             return True
@@ -175,13 +266,13 @@ class Session:
 
     def drop_partial(self) -> None:
         """Forgets the frames of the window being filled (the menu opened in the middle of it)."""
-        self._frames, self._secs, self._win_start = 0, 0.0, None
+        self._frames, self._secs, self._win_start, self._times = 0, 0.0, None, []
 
     def _close(self) -> None:
         if self._frames:
             w = getattr(self, "_weight", 1.0)
-            self.windows.append((self._win_start or 0.0, self._frames * w, self._secs * w))
-        self._frames, self._secs, self._win_start = 0, 0.0, None
+            self.windows.append((self._win_start or 0.0, self._frames * w, self._secs * w, self._times))
+        self._frames, self._secs, self._win_start, self._times = 0, 0.0, None, []
 
     def _segments(self) -> list[tuple[float, float, str]]:
         """(start, end, frame gen label) per stretch with one frame gen. A switch is seen up to one check late, so
@@ -201,7 +292,7 @@ class Session:
         return out
 
     def _summary_of(self, start: float, end: float, label: str, qam_s: float) -> dict:
-        windows = [(w - start, f, sec) for w, f, sec in self.windows if start <= w < end]
+        windows = [(w[0] - start, *w[1:]) for w in self.windows if start <= w[0] < end]
         out = summarize(windows)
         # MAKO and other frame generation pause while Steam's Quick Access Menu is open: that time isn't measured
         out["qam_s"] = round(qam_s, 1)
