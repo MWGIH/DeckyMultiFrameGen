@@ -4,9 +4,10 @@ import { BelowDropdown, openPicker } from "./BelowDropdown";
 import { ProgressRow } from "./ProgressRow";
 import { FpsLine } from "./FpsLine";
 import { GAME_NOTES } from "../gameNotes";
-import { toaster } from "@decky/api";
+import { toaster, useQuickAccessVisible } from "@decky/api";
 import {
   getGame,
+  helixsrGameStatus,
   makoGameLaunchOptions,
   setGameBackend,
   type Backend,
@@ -227,6 +228,27 @@ export function GameSection({
       cancelled = true;
     };
   }, [selected?.appid, detail?.ok, detail?.backend, switching, gameRunning]);
+  // HelixSR / HelixSR + MAKO chosen but HelixSR not in the game: choosing doesn't put it in a game with anti-cheat
+  // (or it failed), so a note under Use says so until it's installed from Game options
+  const visible = useQuickAccessVisible();
+  const [helixMissing, setHelixMissing] = useState<{ anticheat: string[] } | null>(null);
+  const helixAlone = detail?.backend === "helixsr" || detail?.backend === "helixsr+mako";
+  const helixReady = Boolean(backends?.find((b) => b.id === "helixsr")?.installed);
+  useEffect(() => {
+    setHelixMissing(null);
+    if (!selected || !detail?.ok || !detail.installed || !helixAlone || !helixReady || switching !== null || !visible)
+      return;
+    let cancelled = false;
+    helixsrGameStatus(selected.appid)
+      .then((g) => {
+        if (!cancelled && g.ok && g.found && !g.installed) setHelixMissing({ anticheat: g.anticheat ?? [] });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [selected?.appid, detail?.ok, detail?.installed, detail?.backend, helixReady, switching, visible]);
+
   // Switching takes the previous choice out of the game (OptiScaler and HelixSR can't both be in it)
   const choose = async (choice: GameChoice) => {
     if (!selected || choice === detail?.backend) return;
@@ -276,7 +298,8 @@ export function GameSection({
           else problems.push(`ANR FG wasn't put in: ${r.anr.error}`);
         }
         if (r.helix) {
-          if (!r.helix.ok) problems.push(`HelixSR wasn't put in: ${r.helix.error}`);
+          if (r.helix.skipped === "anticheat") problems.push(`HelixSR isn't in it yet: ${r.helix.error}`);
+          else if (!r.helix.ok) problems.push(`HelixSR wasn't put in: ${r.helix.error}`);
           else if (r.helix.route === "scaler")
             hints.push("Select DLSS in the game (or FSR / XeSS without DLSS); Insert opens HelixSR's menu.");
           else hints.push("Select AMD FSR as the game's upscaler.");
@@ -406,6 +429,26 @@ export function GameSection({
           }
         >
           {(detail.backend ?? "none") === "none" ? "Choose an option" : "Change option"}
+        </ButtonItem>
+      </PanelSectionRow>
+    )}
+    {helixMissing && switching === null && selected && (
+      <PanelSectionRow>
+        <ButtonItem
+          layout="below"
+          label={
+            helixMissing.anticheat.length
+              ? `⚠️ HelixSR isn't in the game: it uses ${helixMissing.anticheat.join(", ")}`
+              : "⚠️ HelixSR isn't in the game yet"
+          }
+          description={
+            helixMissing.anticheat.length
+              ? `Games with anti-cheat don't get HelixSR by itself: changing game files can get you banned online, and Easy Anti-Cheat stopped Gears of War: E-Day with HelixSR's FSR drop-in.${parts(detail?.backend).includes("mako") ? " MAKO is on." : ""} To use HelixSR anyway, press Install HelixSR in Game options. OptiScaler + HelixSR ran fine in Gears of War: E-Day.`
+              : "Install it from Game options."
+          }
+          onClick={() => openSettings("game", selected.appid, name)}
+        >
+          Open Game options
         </ButtonItem>
       </PanelSectionRow>
     )}

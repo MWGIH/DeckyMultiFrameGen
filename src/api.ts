@@ -75,8 +75,9 @@ export const setGameBackend = callable<
     launch_options?: string | null;
     helix_in_opti?: HelixInOptiResult | null;
     fsr4?: Fsr4Result | null;
-    // HelixSR put in on choosing HelixSR / HelixSR + MAKO (null when it was already in or needs a decision)
-    helix?: { ok: boolean; error?: string; route?: string } | null;
+    // HelixSR put in on choosing HelixSR / HelixSR + MAKO (null when it was already in). skipped "anticheat": not
+    // put in because the game has anti-cheat (Game options offers it, with a warning)
+    helix?: { ok: boolean; error?: string; route?: string; skipped?: "anticheat"; anticheat?: string[] } | null;
     // OptiScaler patched in on choosing a choice with it (null when it already was or isn't installed)
     opti?: { ok: boolean; error?: string; dll_name?: string } | null;
     // ANR FG put in on choosing it (null when it already was or isn't installed)
@@ -515,7 +516,7 @@ export type PartUpdate = {
   installed?: string | null;
   available?: string | null;
   update_available?: boolean;
-  latest?: string | null; // newest upstream release (Decky Framegen, MAKO)
+  latest?: string | null; // newest upstream release (OptiScaler, MAKO)
   newer_upstream?: boolean;
 };
 export type Updates = {

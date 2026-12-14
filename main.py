@@ -486,14 +486,20 @@ async def _auto_patch_opti(appid: str, dll_name: str, launch: str, keep: str) ->
 
 async def _auto_install_helix(appid: str, folder: str, launch: str) -> dict | None:
     """Puts HelixSR in a game just set to HelixSR: HelixSR Scaler where the game can take it, else HelixSR's own pick.
-    None when it's already in or the game needs a decision first (anti-cheat, no way in): the panel then offers it."""
+    None when it's already in or HelixSR can't tell. In a game with anti-cheat it isn't put in: the result says so
+    (ok False, skipped "anticheat") so the panel can tell the user straight away, and Game options offers it."""
     try:
         status = game_files.helix_ways(appid, await asyncio.to_thread(HELIXSR.game_status, folder))
     except Exception:
         decky.logger.exception("HelixSR status")
         return None
-    if not status.get("ok") or not status.get("found") or status.get("installed") or status.get("anticheat"):
+    if not status.get("ok") or not status.get("found") or status.get("installed"):
         return None
+    if status.get("anticheat"):
+        return {"ok": False, "skipped": "anticheat", "anticheat": list(status["anticheat"]),
+                "error": f"the game uses {', '.join(status['anticheat'])}, so HelixSR isn't put in by itself. "
+                         "To use it anyway, open Game options and press Install HelixSR (changing game files can get "
+                         "you banned online)."}
     ways = status.get("ways") or []
     route = "scaler" if "scaler" in ways else status.get("route")
     if route not in ways:
@@ -1561,7 +1567,7 @@ class Plugin:
         async def optiscaler():
             installed = backends.optiscaler_status(HOME)["version"]
             bundled = OPTISCALER_ARCHIVE_ASSET["version"]
-            up = await asyncio.to_thread(updates.upstream, updates.FRAMEGEN_REPO, updates.FRAMEGEN_VENDORED)
+            up = await asyncio.to_thread(updates.upstream, updates.OPTISCALER_REPO, updates.OPTISCALER_VENDORED)
             return {"installed": installed, "available": bundled,
                     "update_available": bool(installed) and installed != bundled, **up}
 

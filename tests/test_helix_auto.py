@@ -66,8 +66,17 @@ class HelixAutoInstallTests(unittest.TestCase):
     def test_anticheat_waits_for_the_panel(self):
         self.helix.status = {"route": "direct", "ways": ["direct", "scaler"], "anticheat": ["Easy Anti-Cheat"]}
         r = asyncio.run(self.plugin.set_game_backend("123", "helixsr", ""))
-        self.assertIsNone(r["helix"])
         self.assertEqual(self.helix.installs, [])
+        # the panel is told straight away that it was skipped, and why
+        self.assertEqual((r["helix"]["ok"], r["helix"]["skipped"], r["helix"]["anticheat"]),
+                         (False, "anticheat", ["Easy Anti-Cheat"]))
+        self.assertIn("Easy Anti-Cheat", r["helix"]["error"])
+
+    def test_anticheat_with_mako_still_sets_mako(self):
+        self.helix.status = {"route": "direct", "ways": ["direct", "scaler"], "anticheat": ["Easy Anti-Cheat"]}
+        r = asyncio.run(self.plugin.set_game_backend("123", "helixsr+mako", ""))
+        self.assertEqual(self.helix.installs, [])
+        self.assertEqual(r["helix"]["skipped"], "anticheat")
 
     def test_not_for_optiscaler_choices(self):
         r = asyncio.run(self.plugin.set_game_backend("123", "optiscaler+helixsr", ""))
