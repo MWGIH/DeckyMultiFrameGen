@@ -64,7 +64,7 @@ the Steam Deck, with game-by-game results and performance updates.
 - MAKO updates: a daily GitHub Actions job (`.github/workflows/mako-update.yml`, `scripts/update_mako.py`) merges
   each new MAKO Decky release in and publishes a MultiFrameGen release, which Check for updates then offers.
 - Check for updates (Backends): updates this plugin through Decky's own installer, OptiScaler and MAKO to the
-  versions this plugin brings, and HelixSR to its newest release. Newer Decky Framegen or MAKO releases are
+  versions this plugin brings, and HelixSR to its newest release. Newer OptiScaler or MAKO releases are
   listed too; they arrive with the next MultiFrameGen release.
 - OptiScaler + HelixSR: HelixSR goes in as OptiScaler's FSR 3.X upscaler (OptiScaler.ini points FfxDx12Path at
   it), so the game's own files stay untouched. Use it in games whose anti-cheat blocks HelixSR's FSR drop-in
