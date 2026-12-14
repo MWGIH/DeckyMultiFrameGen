@@ -75,8 +75,9 @@ export const setGameBackend = callable<
     launch_options?: string | null;
     helix_in_opti?: HelixInOptiResult | null;
     fsr4?: Fsr4Result | null;
-    // HelixSR put in on choosing HelixSR / HelixSR + MAKO (null when it was already in or needs a decision)
-    helix?: { ok: boolean; error?: string; route?: string } | null;
+    // HelixSR put in on choosing HelixSR / HelixSR + MAKO (null when it was already in). skipped "anticheat": not
+    // put in because the game has anti-cheat (Game options offers it, with a warning)
+    helix?: { ok: boolean; error?: string; route?: string; skipped?: "anticheat"; anticheat?: string[] } | null;
     // OptiScaler patched in on choosing a choice with it (null when it already was or isn't installed)
     opti?: { ok: boolean; error?: string; dll_name?: string } | null;
     // ANR FG put in on choosing it (null when it already was or isn't installed)
@@ -515,7 +516,7 @@ export type PartUpdate = {
   installed?: string | null;
   available?: string | null;
   update_available?: boolean;
-  latest?: string | null; // newest upstream release (Decky Framegen, MAKO)
+  latest?: string | null; // newest upstream release (OptiScaler, MAKO)
   newer_upstream?: boolean;
 };
 export type Updates = {
@@ -598,6 +599,9 @@ export type FpsSummary = {
   choice: GameChoice;
   fg: string; // frame generation it ran with, e.g. "MAKO 2x"; "" when none is known
   avg_fps: number | null;
+  avg_ms?: number | null; // average frame time (1000 / avg_fps); missing in results saved before 1.18.3
+  low1_ms?: number | null; // 99th percentile frame time: the slowest 1% of frames take at least this
+  low1_fps?: number | null; // 1000 / low1_ms
   counted_s: number;
   ignored_s: number;
   warmup_s: number;
@@ -606,6 +610,8 @@ export type FpsSummary = {
   qam_s?: number; // Quick Access Menu open (frame generation pauses then)
   top_fps: number | null;
   menus_left_out: boolean;
+  menu_fps?: number | null; // average FPS of what was left out as menus
+  timeline?: [number, number, number][]; // [seconds in, FPS, 1 when mostly menus] every 30 s
   started: number;
   length_s: number;
 };
@@ -638,7 +644,15 @@ export const setInstallNoticeSeen = callable<[], void>("set_install_notice_seen"
 
 // FPS sharing and community FPS (py_modules/multifg/telemetry.py), both off unless switched on
 export type FpsSharing = { share: boolean; community: boolean };
-export type CommunityResult = { choice: GameChoice; fg: string; device: string; count: number; avg: number };
+export type CommunityResult = {
+  choice: GameChoice;
+  fg: string;
+  device: string;
+  count: number;
+  avg: number;
+  low1?: number; // average 1% low FPS, once at least 3 shared results have one (1.18.3 and later)
+  low_count?: number;
+};
 export type CommunityFps = { results: CommunityResult[]; error: string; off?: boolean; needs_share?: boolean };
 export const getFpsSharing = callable<[], FpsSharing>("get_fps_sharing");
 export const setFpsShare = callable<[on: boolean], FpsSharing>("set_fps_share");

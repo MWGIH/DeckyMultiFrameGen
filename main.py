@@ -322,6 +322,13 @@ def _with_mako(options: str) -> str:
     return f"{runner} %command% {base}".strip()
 
 
+def _mako_for_choice(choice: str, launch: str) -> str:
+    """Launch options with MAKO's launcher only when the game choice has MAKO (and MAKO is installed to start it)."""
+    if "mako" not in choice.split("+"):
+        return _without_mako(launch) if _MAKO_RUNNER.search(launch + " ") else launch
+    return _with_mako(launch) if Path(_mako_runner()).is_file() else launch
+
+
 async def _clear_game(appid: str, folder: str, keep: str, launch: str) -> dict:
     """Removes every backend not in keep (a game choice, e.g. "optiscaler+mako") from the game, since they would
     conflict (OptiScaler and HelixSR use the same DLL slot), and puts MAKO's launcher in the launch options when keep
@@ -375,10 +382,8 @@ async def _clear_game(appid: str, folder: str, keep: str, launch: str) -> dict:
             decky.logger.info(f"Leftovers cleaned in {appid}: {left}")
             removed.append("leftover OptiScaler/HelixSR files")
     if "mako" not in keeps and _MAKO_RUNNER.search(new_launch + " "):
-        new_launch = _without_mako(new_launch)
         removed.append("MAKO")
-    elif "mako" in keeps and Path(_mako_runner()).is_file():
-        new_launch = _with_mako(new_launch)
+    new_launch = _mako_for_choice(keep, new_launch)
     return {"ok": True, "removed": removed,
             "launch_options": new_launch if new_launch != launch else None}
 
@@ -481,14 +486,20 @@ async def _auto_patch_opti(appid: str, dll_name: str, launch: str, keep: str) ->
 
 async def _auto_install_helix(appid: str, folder: str, launch: str) -> dict | None:
     """Puts HelixSR in a game just set to HelixSR: HelixSR Scaler where the game can take it, else HelixSR's own pick.
-    None when it's already in or the game needs a decision first (anti-cheat, no way in): the panel then offers it."""
+    None when it's already in or HelixSR can't tell. In a game with anti-cheat it isn't put in: the result says so
+    (ok False, skipped "anticheat") so the panel can tell the user straight away, and Game options offers it."""
     try:
         status = game_files.helix_ways(appid, await asyncio.to_thread(HELIXSR.game_status, folder))
     except Exception:
         decky.logger.exception("HelixSR status")
         return None
-    if not status.get("ok") or not status.get("found") or status.get("installed") or status.get("anticheat"):
+    if not status.get("ok") or not status.get("found") or status.get("installed"):
         return None
+    if status.get("anticheat"):
+        return {"ok": False, "skipped": "anticheat", "anticheat": list(status["anticheat"]),
+                "error": f"the game uses {', '.join(status['anticheat'])}, so HelixSR isn't put in by itself. "
+                         "To use it anyway, open Game options and press Install HelixSR (changing game files can get "
+                         "you banned online)."}
     ways = status.get("ways") or []
     route = "scaler" if "scaler" in ways else status.get("route")
     if route not in ways:
@@ -927,6 +938,14 @@ class Plugin:
                 cleared = await _clear_game(appid, folder, backend, current_launch_options)
                 if not cleared["ok"]:
                     return {"ok": False, "message": cleared["error"]}
+            else:
+                # not installed: no files to change, but Steam keeps the launch options through an uninstall and
+                # reinstall, so MAKO's launcher must still go (or come) with the choice
+                new = _mako_for_choice(backend, current_launch_options)
+                if new != current_launch_options:
+                    cleared["launch_options"] = new
+                    if "mako" not in backend.split("+"):
+                        cleared["removed"].append("MAKO")
         SETTINGS.set_game_choice(appid, backend)
         # OptiScaler is patched in as soon as the game is set to a choice with it
         opti = None
@@ -1548,7 +1567,7 @@ class Plugin:
         async def optiscaler():
             installed = backends.optiscaler_status(HOME)["version"]
             bundled = OPTISCALER_ARCHIVE_ASSET["version"]
-            up = await asyncio.to_thread(updates.upstream, updates.FRAMEGEN_REPO, updates.FRAMEGEN_VENDORED)
+            up = await asyncio.to_thread(updates.upstream, updates.OPTISCALER_REPO, updates.OPTISCALER_VENDORED)
             return {"installed": installed, "available": bundled,
                     "update_available": bool(installed) and installed != bundled, **up}
 

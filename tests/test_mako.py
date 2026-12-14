@@ -26,6 +26,18 @@ class MakoLaunchOptionTests(unittest.TestCase):
         self.assertEqual(main._without_mako("/home/deck/.local/bin/mako-run %command% -dx12"), "-dx12")
         self.assertEqual(main._without_mako("'/home/de ck/.local/bin/mako-run' %command%"), "")
 
+    def test_use_off_takes_mako_out_of_an_uninstalled_games_launch_options(self):
+        # Steam keeps launch options through an uninstall: Off chosen meanwhile must still take MAKO's launcher out
+        support.reset_home()
+        p = main.Plugin()
+        main.SETTINGS.set_game_choice("4115450", "mako")
+        r = run(p.set_game_backend("4115450", "none", "/home/deck/.local/bin/mako-run %command% -dx12"))
+        self.assertTrue(r["ok"], r)
+        self.assertEqual((r["removed"], r["launch_options"]), (["MAKO"], "-dx12"))
+        self.assertEqual(main.SETTINGS.game_choice("4115450"), "none")
+        r = run(p.set_game_backend("4115450", "none", "-dx12"))
+        self.assertEqual((r["removed"], r["launch_options"]), ([], None))
+
     def test_mako_methods_are_exposed_with_a_prefix(self):
         for name in ("mako_install_mako", "mako_check_mako_installed", "mako_get_profiles", "mako_get_launch_option"):
             self.assertTrue(callable(getattr(main.Plugin, name)), name)

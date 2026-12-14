@@ -431,7 +431,7 @@ export function UpdatesCheck({
     }
     // newer upstream releases than the ones this plugin carries: they come with a MultiFrameGen release
     const upstream = [
-      o.newer_upstream && o.latest ? `Decky Framegen ${o.latest}` : null,
+      o.newer_upstream && o.latest ? `OptiScaler ${o.latest.replace(/^v/, "")}` : null,
       m.newer_upstream && m.latest
         ? `MAKO ${m.latest.replace(/^plugin-/, "")}`
         : null,

@@ -25,6 +25,9 @@ const fpsGood = { appid: "1091500", choice: "optiscaler+mako", fg: "MAKO 2x", av
 
 test("accepts an FPS result and rounds it", () => {
   assert.deepStrictEqual(validate.fps({ ...fpsGood, install_id: "x" }), { ...fpsGood, avg_fps: 72, counted_s: 600 });
+  assert.deepStrictEqual(validate.fps({ ...fpsGood, low1_fps: 41.04 }), { ...fpsGood, avg_fps: 72, counted_s: 600, low1_fps: 41 });
+  assert.deepStrictEqual(validate.fps({ ...fpsGood, low1_fps: null }), { ...fpsGood, avg_fps: 72, counted_s: 600 });
+  for (const low of [80, 0, "40", -1]) assert.strictEqual(validate.fps({ ...fpsGood, low1_fps: low }), null);
   assert.ok(validate.fps({ ...fpsGood, fg: "", choice: "none" }));
   assert.ok(validate.fps({ ...fpsGood, fg: "ANR FG 2x" }));
 });

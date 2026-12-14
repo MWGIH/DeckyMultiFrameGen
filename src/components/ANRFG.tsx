@@ -121,7 +121,7 @@ export function AnrSetup({
     showModal(
       <ConfirmModal
         strTitle="Install ANR FG"
-        strDescription="Downloads ANR FG (Apex Neural Rendering, a closed-source beta) from its GitHub releases: about 11 MB. It comes with Apex's own OptiScaler build, so a game set to ANR FG doesn't use the OptiScaler from Decky Framegen. It only runs in DirectX 12 games that offer DLSS frame generation."
+        strDescription="Downloads ANR FG (Apex Neural Rendering, a closed-source beta) from its GitHub releases: about 11 MB. It comes with Apex's own OptiScaler build, so a game set to ANR FG doesn't use the plugin's own OptiScaler. It only runs in DirectX 12 games that offer DLSS frame generation."
         strOKButtonText="Install"
         onOK={install}
       />,

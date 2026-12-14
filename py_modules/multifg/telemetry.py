@@ -197,7 +197,7 @@ def fps_report(summary: dict, device: str, version: str) -> dict | None:
         return None
     if summary.get("avg_fps") is None or (summary.get("counted_s") or 0) < MIN_SHARE_S:
         return None
-    return {
+    out = {
         "appid": appid,
         "choice": summary.get("choice") or "none",
         "fg": _FG_SAFE.sub("", summary.get("fg") or "").strip()[:48],
@@ -206,6 +206,10 @@ def fps_report(summary: dict, device: str, version: str) -> dict | None:
         "device": _clean(device),
         "version": version,
     }
+    low = summary.get("low1_fps")
+    if low is not None and 0 < float(low) <= float(summary["avg_fps"]):
+        out["low1_fps"] = round(float(low), 1)
+    return out
 
 
 def share_fps(settings, summary: dict, device: str, version: str, post=_post_json) -> int:

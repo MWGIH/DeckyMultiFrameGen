@@ -64,7 +64,7 @@ the Steam Deck, with game-by-game results and performance updates.
 - MAKO updates: a daily GitHub Actions job (`.github/workflows/mako-update.yml`, `scripts/update_mako.py`) merges
   each new MAKO Decky release in and publishes a MultiFrameGen release, which Check for updates then offers.
 - Check for updates (Backends): updates this plugin through Decky's own installer, OptiScaler and MAKO to the
-  versions this plugin brings, and HelixSR to its newest release. Newer Decky Framegen or MAKO releases are
+  versions this plugin brings, and HelixSR to its newest release. Newer OptiScaler or MAKO releases are
   listed too; they arrive with the next MultiFrameGen release.
 - OptiScaler + HelixSR: HelixSR goes in as OptiScaler's FSR 3.X upscaler (OptiScaler.ini points FfxDx12Path at
   it), so the game's own files stay untouched. Use it in games whose anti-cheat blocks HelixSR's FSR drop-in
@@ -306,7 +306,7 @@ uninstalling the plugin marks this device's record as removed, and the record is
 
 FPS results stay on your device unless you turn on **Share FPS results** (under the FPS line). Then, after each game
 session with at least 2 minutes of gameplay counted, it shares: the Steam game (its app ID), the Use option and frame
-gen setting (for example "OptiScaler + MAKO 2x"), the average FPS, your device type and the plugin version. There's no
+gen setting (for example "OptiScaler + MAKO 2x"), the average and 1% low FPS, your device type and the plugin version. There's no
 install ID, no Steam account, no settings, and no non-Steam games (their names can be personal), so results can't be
 linked back to you or to each other. Your device also gets a random sharing key with its first result: it's never
 stored with the results and only lets it read community results, and it's deleted when you turn sharing off (or
@@ -315,7 +315,8 @@ after 90 days without a shared result).
 **Why it helps:** finding the best upscaler and frame gen combination for a game takes trial and error. With **Show
 community FPS** on (only while you share), you see what others get with the same game and device next to your own
 results, for example "72 FPS (you) · Community: 68 FPS (41 reports)". A result shows once it has 3 reports. The
-community totals can only be read by devices that share and by signed-in users of authorised apps.
+per-game community totals (counts and averages, nothing about who sent them) are public, so other apps such as GOS
+Companion can show them too.
 
 The server code is in [telemetry/](telemetry/).
 
