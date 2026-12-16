@@ -21,8 +21,8 @@ OPTISCALER_REPO = "optiscaler/OptiScaler"
 MAKO_REPO = "eugeniosegala/MAKO"
 
 # The upstream versions vendored into this release of the plugin
-OPTISCALER_VENDORED = "0.9.4"
-MAKO_VENDORED = "5.5.0"
+OPTISCALER_VENDORED = "0.9.5"   # the "OptiScaler 0.9.5 + FSR 4.1.2" option (opti095)
+MAKO_VENDORED = "5.8.0"
 
 
 def version_key(v: str | None) -> tuple:

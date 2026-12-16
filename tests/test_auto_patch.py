@@ -166,7 +166,7 @@ class AutoPatchTests(unittest.TestCase):
         self.assertTrue(r["ok"], r)
         self.assertEqual(
             r["options"],
-            ["deck", "lite", "lossy", "lite-lossy", "plain"],
+            ["deck", "lite", "lossy", "lite-lossy", "opti095", "plain"],
         )
 
     def test_lite_files_that_cant_be_fetched_stop_the_patch(self):

@@ -17,7 +17,7 @@ import hashlib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import asiloader, fsr4lite, fsr4overrides
+from . import asiloader, fsr4lite, fsr4overrides, opti095
 
 OPTISCALER_ARCHIVE_ASSET = {
     "name": "Optiscaler_0.9.4-final.20260718._MM.7z",
@@ -168,6 +168,31 @@ FSR4_VARIANTS = {
             }
         ],
         "config_overrides": dict(fsr4lite.CONFIG),
+    },
+    # OptiScaler 0.9.5's own OptiScaler.dll and FidelityFX upscaler with AMD's FSR 4.1.2 (RDNA2 INT8 model): see opti095
+    opti095.VARIANT: {
+        "label": "OptiScaler 0.9.5 + FSR 4.1.2 (AMD)",
+        "dir_name": opti095.DIR_NAME,
+        "sha256": opti095.UPSCALER_SHA256,
+        "source_asset_name": opti095.ARCHIVE["name"],
+        "source_version": opti095.ARCHIVE["version"],
+        "uses_archive_native": False,
+        "prepared_on_demand": True,
+        "injector": {
+            "name": "OptiScaler.dll",
+            "sha256": opti095.FILES["OptiScaler.dll"],
+            "source_asset_name": opti095.ARCHIVE["name"],
+            "source_version": opti095.ARCHIVE["version"],
+        },
+        "extra_files": [
+            {
+                "name": FSR4_DRIVER_OVERRIDE_FILENAME,
+                "sha256": fsr4lite.AMD_DLL["sha256"],
+                "source_asset_name": fsr4lite.AMD_DLL["name"],
+                "source_version": f"{fsr4lite.AMD_DLL['fsr']} ({fsr4lite.AMD_DLL['driver']})",
+            }
+        ],
+        "config_overrides": dict(opti095.CONFIG),
     },
     # Cyboman FSR 4.1.2 overrides for Steam Deck / RDNA2 iGPU (fsr4-shader-performance-overrides). Lossy uses the
     # Valve Deck OptiScaler injector; Lite Lossy use the AMD Lite nightly stack with Cyboman's upscaler swapped in.
@@ -639,6 +664,16 @@ class OptiScaler:
         result = fsr4lite.prepare(fgmod_path, BIN_DIR / "fsr4-lite", native, self._create_renamed_copies, reuse)
         decky.logger.info(f"[Framegen] FSR 4.1.2 Lite files ready: {result}")
 
+    def prepare_opti095(self) -> None:
+        """~/fgmod's OptiScaler 0.9.5 + FSR 4.1.2 folder, made when missing (see opti095)."""
+        fgmod_path = Path(decky.HOME) / "fgmod"
+        if opti095.prepared(fgmod_path):
+            return
+        reuse = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "fsr4injector" / fsr4lite.AMD_DLL["name"]
+        result = opti095.prepare(fgmod_path, BIN_DIR / "opti-095", BIN_DIR / "fsr4-lite", self._create_renamed_copies,
+                                 reuse)
+        decky.logger.info(f"[Framegen] OptiScaler 0.9.5 + FSR 4.1.2 files ready: {result}")
+
     def prepare_fsr4_override(self, files_key: str) -> None:
         """~/fgmod's Cyboman override folder for files_key (lossy/lite-lossy)."""
         info = fsr4overrides.BY_FILES[files_key]
@@ -661,6 +696,9 @@ class OptiScaler:
         variant = self._normalize_fsr4_variant(fsr4_variant)
         if variant == fsr4lite.VARIANT:
             self.prepare_fsr4_lite()
+            return
+        if variant == opti095.VARIANT:
+            self.prepare_opti095()
             return
         for files_key, info in fsr4overrides.BY_FILES.items():
             if info["id"] == variant:

@@ -15,7 +15,7 @@ from multifg.anrfg import ANRFG
 from multifg.fsr4injector import FSR4Injector
 from multifg.helixsr import OPTI_RELEASE, HelixSR
 from multifg.opti_job import OptiInstallJob
-from multifg import fsr4lite, fsr4overrides, ingame_fg, telemetry
+from multifg import fsr4lite, fsr4overrides, ingame_fg, opti095, telemetry
 from multifg.fps import FpsMonitor, Store as FpsStore
 from multifg.optiscaler import FSR4_VARIANTS, OPTISCALER_ARCHIVE_ASSET, OptiScaler
 from multifg.settings import Settings
@@ -409,10 +409,11 @@ OPTI_FSR4_FILES = {
     "lite": fsr4lite.VARIANT,
     "lossy": fsr4overrides.BY_FILES["lossy"]["id"],
     "lite-lossy": fsr4overrides.BY_FILES["lite-lossy"]["id"],
+    "opti095": opti095.VARIANT,
     "plain": OPTI_PLAIN_VARIANT,
 }
 # options that need an upscaler OptiScaler can take over + DirectX 12 (same gate as AMD Lite)
-OPTI_FSR4_LITE_LIKE = {"lite", "lite-lossy"}
+OPTI_FSR4_LITE_LIKE = {"lite", "lite-lossy", "opti095"}
 
 
 def _opti_variant(appid: str) -> str:
@@ -1118,7 +1119,7 @@ class Plugin:
         return _opti_fsr4(appid) == "plain"
 
     async def optiscaler_fsr4_files(self, appid: str, files: str | None = None) -> dict:
-        """The game's FSR 4 files for OptiScaler: deck / lite / Cyboman lossy|lite-lossy /
+        """The game's FSR 4 files for OptiScaler: deck / lite / Cyboman lossy|lite-lossy / opti095 (0.9.5) /
         plain; set when files is given. The panel repatches after a change.
         Returns {files, options, lite_unfit}: Lite-like options are only offered where the game can run them
         (see _lite_unfit), or when the game is already set to one."""
