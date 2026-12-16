@@ -32,7 +32,7 @@ import { InstallationButton } from "./InstallationButton";
 import { RemotePlaySection } from "./RemotePlaySection";
 import { ConfigurationSection } from "./ConfigurationSection";
 import { useModelStatus } from "../hooks/useModelStatus";
-import { useModelFallback } from "../hooks/useModelFallback";
+import { useModelWarnings } from "../hooks/useModelWarnings";
 import { ProfileManagement } from "./ProfileManagement";
 import { UsageInstructions } from "./UsageInstructions";
 import { FgmodClipboardButton } from "./FgmodClipboardButton";
@@ -179,15 +179,11 @@ export function Content({ variant = "full" }: { variant?: "light" | "full" }) {
     replaceConfig,
   });
   flushConfigChangesRef.current = flushConfigChanges;
-  const availableModelStatus = useModelFallback({
+  const modelWarnings = useModelWarnings({
     config,
-    profileName: editingProfile,
-    powerMode,
     enabled: canCheckModels,
     dllMissing,
-    dllDetected,
     ...modelStatus,
-    saveConfigChanges: handleConfigChanges,
   });
 
   const customizeShaders = async () => {
@@ -406,19 +402,14 @@ export function Content({ variant = "full" }: { variant?: "light" | "full" }) {
             <div hidden={isConfigLoadingShown}>
               <FeatureSettings
                 config={config}
-                modelWarning={availableModelStatus.warning}
-                losslessFrameGenerationAvailable={
-                  dllDetected && availableModelStatus.lsfg?.compatible !== false
-                }
-                losslessScalingAvailable={
-                  dllDetected && availableModelStatus.ls1?.compatible !== false
-                }
+                modelWarnings={modelWarnings}
                 runtimeState={shownRuntimeState}
                 profileName={editingProfile}
                 vkBasaltConfigPath={vkBasaltConfigPath}
                 customShaderEffects={customShaderEffects}
                 onAddShader={addShader}
                 onRefreshShaders={refreshShaders}
+                onCustomizeShaders={customizeShaders}
                 onDeleteShaders={deleteShaders}
                 onConfigChange={handleConfigChange}
                 onConfigUpdate={handleConfigChanges}
@@ -534,13 +525,7 @@ export function Content({ variant = "full" }: { variant?: "light" | "full" }) {
             <div hidden={isConfigLoadingShown}>
               <FeatureSettings
                 config={config}
-                modelWarning={availableModelStatus.warning}
-                losslessFrameGenerationAvailable={
-                  dllDetected && availableModelStatus.lsfg?.compatible !== false
-                }
-                losslessScalingAvailable={
-                  dllDetected && availableModelStatus.ls1?.compatible !== false
-                }
+                modelWarnings={modelWarnings}
                 runtimeState={shownRuntimeState}
                 profileName={editingProfile}
                 vkBasaltConfigPath={vkBasaltConfigPath}
