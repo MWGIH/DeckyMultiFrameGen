@@ -1,7 +1,16 @@
 import type { ConfigurationControlProps } from "./settings/types";
-import { ModelDropdown } from "./ModelDropdown";
-import { Field, PanelSectionRow, SliderField, ToggleField } from "@decky/ui";
+import type { ModelFamilyWarning } from "../hooks/useModelWarnings";
+import { MakoInfo } from "./MakoInfo";
+import { ModelWarning } from "./ModelWarning";
 import {
+  Dropdown,
+  Field,
+  PanelSectionRow,
+  SliderField,
+  ToggleField,
+} from "@decky/ui";
+import {
+  SCALING_ANTI_ALIASING,
   SCALING_ENABLED,
   SCALING_FACTOR,
   SCALING_FACTOR_MAX,
@@ -18,10 +27,10 @@ import {
 } from "../config/configSchema";
 import t from "../i18n/i18n";
 import { effectiveScalingMethod as resolveScalingMethod } from "../config/ultraPerformancePreset";
-import { MakoExperimentalSettingLabel, MakoInlineTip } from "./MakoUi";
+import { MakoExperimentalSettingLabel, MakoInlineTip, MakoRevealed } from "./MakoUi";
 
 interface ScalingControlProps extends ConfigurationControlProps {
-  losslessAvailable?: boolean;
+  modelWarning?: ModelFamilyWarning | null;
   disabled?: boolean;
   runtimeActivationSupported?: boolean | null;
   runtimeInactiveReason?: string | null;
@@ -30,7 +39,7 @@ interface ScalingControlProps extends ConfigurationControlProps {
 
 export function ScalingControl({
   config,
-  losslessAvailable = true,
+  modelWarning = null,
   disabled = false,
   runtimeActivationSupported = null,
   runtimeInactiveReason = null,
@@ -76,12 +85,10 @@ export function ScalingControl({
     },
     {
       data: SCALING_METHOD_LS1,
-      disabled: !losslessAvailable,
       label: t("SCALING_METHOD_LS1", "LS1 Quality"),
     },
     {
       data: SCALING_METHOD_LS1_PERFORMANCE,
-      disabled: !losslessAvailable,
       label: t("SCALING_METHOD_LS1_PERFORMANCE", "LS1 Performance"),
     },
   ];
@@ -119,18 +126,23 @@ export function ScalingControl({
               label={t("SCALING_METHOD", "Scaling Method")}
               description={
                 <>
-                  <div>
+                  <MakoInfo>
                     {t(
                       "SCALING_METHOD_DESC",
                       "Choose the scaling model. You can change it while the game is running.",
                     )}
-                  </div>
+                  </MakoInfo>
                   {runningSurfaceUnsupported ? (
                     <MakoInlineTip tone="warning">
-                      {t(
-                        "SCALING_RUNTIME_SURFACE_UNSUPPORTED",
-                        "This running surface does not support MAKO scaling. Quality Supersampling, Scale Factor, and Sharpness are locked until a supported surface is detected. Frame Generation remains available.",
-                      )}
+                      {runtimeInactiveReason === "offscreen-x11-window"
+                        ? t(
+                            "SCALING_RUNTIME_OFFSCREEN",
+                            "The game is rendering offscreen. Scaling and Frame Generation are unavailable. Try another window mode or Proton version.",
+                          )
+                        : t(
+                            "SCALING_RUNTIME_SURFACE_UNSUPPORTED",
+                            "This running surface does not support MAKO scaling. Quality Supersampling, Scale Factor, Sharpness, and anti-aliasing are locked until a supported surface is detected. Frame Generation remains available.",
+                          )}
                     </MakoInlineTip>
                   ) : (
                     <MakoInlineTip tone="info">
@@ -142,12 +154,13 @@ export function ScalingControl({
                       </span>
                     </MakoInlineTip>
                   )}
+                  <ModelWarning family="scaling" warning={modelWarning} />
                 </>
               }
               childrenLayout="below"
               childrenContainerWidth="max"
             >
-              <ModelDropdown
+              <Dropdown
                 menuLabel={t("SCALING_METHOD", "Scaling Method")}
                 rgOptions={scalingMethodOptions}
                 selectedOption={effectiveScalingMethod}
@@ -246,25 +259,52 @@ export function ScalingControl({
           </PanelSectionRow>
 
           {scalerActive && (
-            <PanelSectionRow>
-              <SliderField
-                label={`${t("SCALING_SHARPNESS", "Scaling Sharpness")} (${Math.round(config.scaling_sharpness * 100)}%)`}
-                description={t(
-                  "SCALING_SHARPNESS_DESC",
-                  "MAKO: 0–100% of its 3x sharpening baseline. LS1: one of five learned sharpness variants.",
-                )}
-                value={config.scaling_sharpness}
-                min={SCALING_SHARPNESS_MIN}
-                max={SCALING_SHARPNESS_MAX}
-                step={0.01}
-                className={unavailableControlClassName}
-                disabled={disabled || runningSurfaceUnsupported}
-                bottomSeparator="none"
-                onChange={(value) =>
-                  onConfigChange(SCALING_SHARPNESS, Number(value.toFixed(2)))
-                }
-              />
-            </PanelSectionRow>
+            <MakoRevealed>
+              <PanelSectionRow>
+                <SliderField
+                  label={`${t("SCALING_SHARPNESS", "Scaling Sharpness")} (${Math.round(config.scaling_sharpness * 100)}%)`}
+                  description={t(
+                    "SCALING_SHARPNESS_DESC",
+                    "MAKO: 0–100% of its 3x sharpening baseline. LS1: one of five learned sharpness variants.",
+                  )}
+                  value={config.scaling_sharpness}
+                  min={SCALING_SHARPNESS_MIN}
+                  max={SCALING_SHARPNESS_MAX}
+                  step={0.01}
+                  className={unavailableControlClassName}
+                  disabled={disabled || runningSurfaceUnsupported}
+                  bottomSeparator="none"
+                  onChange={(value) =>
+                    onConfigChange(SCALING_SHARPNESS, Number(value.toFixed(2)))
+                  }
+                />
+              </PanelSectionRow>
+            </MakoRevealed>
+          )}
+
+          {effectiveScalingMethod === SCALING_METHOD_MAKO && (
+            <MakoRevealed>
+              <PanelSectionRow>
+                <div
+                  className={unavailableControlClassName}
+                  style={{ width: "100%" }}
+                >
+                  <ToggleField
+                    label={t("SCALING_ANTI_ALIASING", "Anti-Alias Before Scaling")}
+                    description={t(
+                      "SCALING_ANTI_ALIASING_DESC",
+                      "Smooths jagged edges with SMAA at the game's resolution, then MAKO Scaler upscales the result. This costs less than Shaders anti-aliasing, which works on the upscaled output; use one or the other. HDR output scales without it.",
+                    )}
+                    checked={config.scaling_anti_aliasing}
+                    disabled={disabled || runningSurfaceUnsupported}
+                    bottomSeparator="none"
+                    onChange={(value) =>
+                      onConfigChange(SCALING_ANTI_ALIASING, value)
+                    }
+                  />
+                </div>
+              </PanelSectionRow>
+            </MakoRevealed>
           )}
         </>
       )}
