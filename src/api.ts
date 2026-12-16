@@ -49,7 +49,7 @@ export type GameDetail = {
   notes_key?: string | null; // a non-Steam game known by its .exe: its key in GAME_NOTES // Windows programs running now (as Wine sees their paths)
   hidden?: { choice: GameChoice; needs: string[]; reason?: string | null }[];
   non_steam?: boolean; // a non-Steam game added to Steam
-  folder_source?: "shortcut" | "heroic" | "lutris" | "picked" | null; // where its folder came from
+  folder_source?: "shortcut" | "heroic" | "lutris" | "nadare" | "picked" | null; // where its folder came from
   launcher?: string | null; // what starts it when it isn't the game's own .exe (Heroic, EA app, ...)
   browse_start?: string | null; // where the folder picker opens
 };

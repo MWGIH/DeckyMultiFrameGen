@@ -294,6 +294,85 @@ class EvolutionDirectStartTests(EvolutionElsewhereTests):
     test_found_from_the_prefix_registry = test_learned_from_the_running_game = None
 
 
+class NadareTests(unittest.TestCase):
+    """Nadare adds games to Steam as shortcuts that start Nadare ("flatpak run io.github.frostlinuxdev.Nadare launch -p
+    <profile>", or its AppImage); the game's folder is the profile's install_dir in Nadare's config.json."""
+
+    FLATPAK_ID, APPIMAGE_ID, MISSING_ID = 3000000020, 3000000021, 3000000022
+
+    def setUp(self):
+        self.home = support.reset_home()
+        self.steam = self.home / ".local" / "share" / "Steam"
+        lib = self.home / ".var/app/io.github.frostlinuxdev.Nadare/data/nadare/games"
+        self.hsr = lib / "Honkai Star Rail" / "Games"
+        self.hsr.mkdir(parents=True)
+        (self.hsr / "StarRail.exe").write_bytes(b"MZ")
+        self.wuwa = self.home / "Games" / "Wuthering Waves"
+        win64 = self.wuwa / "Wuthering Waves Game" / "Client" / "Binaries" / "Win64"
+        win64.mkdir(parents=True)
+        (win64 / "Client-Win64-Shipping.exe").write_bytes(b"MZ")
+        cfg = self.home / ".var/app/io.github.frostlinuxdev.Nadare/config/nadare/config.json"
+        cfg.parent.mkdir(parents=True)
+        cfg.write_text(json.dumps({"schema": 1, "profiles": {
+            "Honkai: Star Rail": {"backend": "hoyo-hsr", "install_dir": str(self.hsr)},
+            "Gone": {"backend": "x", "install_dir": str(self.home / "nowhere")}}}))
+        native = self.home / ".config/nadare/config.json"
+        native.parent.mkdir(parents=True)
+        native.write_text(json.dumps({"profiles": {"wuwa": {"install_dir": "/run/host" + str(self.wuwa),
+                                                            "extra": {}}}}))
+        write_shortcuts(self.steam, [
+            {"appid": signed(self.FLATPAK_ID), "AppName": "Honkai: Star Rail", "Exe": '"/usr/bin/flatpak"',
+             "StartDir": f'"{self.home}"',
+             "LaunchOptions": 'run io.github.frostlinuxdev.Nadare launch -p "Honkai: Star Rail"'},
+            {"appid": signed(self.APPIMAGE_ID), "AppName": "Wuthering Waves",
+             "Exe": f'"{self.home / "Applications" / "Nadare-x86_64.AppImage"}"',
+             "StartDir": f'"{self.home / "Applications"}"', "LaunchOptions": "launch -p wuwa"},
+            {"appid": signed(self.MISSING_ID), "AppName": "Gone", "Exe": '"/usr/bin/flatpak"',
+             "StartDir": f'"{self.home}"', "LaunchOptions": 'run io.github.frostlinuxdev.Nadare launch -p "Gone"'},
+        ])
+
+    def test_profile_from_the_launch_options(self):
+        self.assertEqual(shortcuts.nadare_profile('run io.github.frostlinuxdev.Nadare launch -p "A \\"b\\""'), 'A "b"')
+        self.assertEqual(shortcuts.nadare_profile("launch -p wuwa"), "wuwa")
+        self.assertIsNone(shortcuts.nadare_profile("run com.moonlight_stream.Moonlight"))
+
+    def test_folders_from_nadares_config(self):
+        rec = lambda appid: run(main.Plugin().get_game(str(appid)))
+        g = rec(self.FLATPAK_ID)
+        self.assertEqual((g["install_path"], g["folder_source"], g["launcher"]), (str(self.hsr), "nadare", "Nadare"))
+        g = rec(self.APPIMAGE_ID)
+        self.assertEqual((g["install_path"], g["launcher"]), (str(self.wuwa), "Nadare"))
+        g = rec(self.MISSING_ID)
+        self.assertFalse(g["installed"])
+        self.assertEqual(g["launcher"], "Nadare")
+
+    def test_optiscaler_goes_next_to_the_game_and_keeps_nadares_arguments(self):
+        fgmod = self.home / "fgmod"
+        (fgmod / "fsr4-rdna2-valve-411-pre10").mkdir(parents=True)
+        (fgmod / "OptiScaler.dll").write_bytes(b"MZ OptiScaler build")
+        (fgmod / "OptiScaler.ini").write_text("[FrameGen]\nEnabled=auto\n")
+        (fgmod / "fsr4-rdna2-valve-411-pre10" / "amd_fidelityfx_upscaler_dx12.dll").write_bytes(b"FSR4")
+        p = main.Plugin()
+        nadare = 'run io.github.frostlinuxdev.Nadare launch -p "Honkai: Star Rail"'
+        r = run(p.set_game_backend(str(self.FLATPAK_ID), "optiscaler", nadare, "dxgi.dll"))
+        self.assertTrue(r["opti"]["ok"], r)
+        self.assertEqual(r["launch_options"], f"WINEDLLOVERRIDES=dxgi=n,b SteamDeck=0 %command% {nadare}")
+        self.assertTrue((self.hsr / "dxgi.dll").is_file())
+        hsr_options = r["launch_options"]
+        r = run(p.set_game_backend(str(self.APPIMAGE_ID), "optiscaler", "launch -p wuwa", "dxgi.dll"))
+        self.assertTrue(r["opti"]["ok"], r)
+        win64 = self.wuwa / "Wuthering Waves Game" / "Client" / "Binaries" / "Win64"
+        self.assertTrue((win64 / "dxgi.dll").is_file(), list(self.wuwa.rglob("dxgi.dll")))
+        r = run(p.set_game_backend(str(self.FLATPAK_ID), "none", hsr_options))
+        self.assertEqual(r["launch_options"], nadare)
+        self.assertFalse((self.hsr / "dxgi.dll").exists())
+
+    def test_listed_in_the_picker(self):
+        names = [g["name"] for g in run(main.Plugin().list_installed_games())["games"]]
+        for name in ("Honkai: Star Rail", "Wuthering Waves", "Gone"):
+            self.assertIn(name, names)
+
+
 class HeroicLinkTests(unittest.TestCase):
     def test_link_forms(self):
         self.assertEqual(shortcuts.heroic_app("x heroic://launch/legendary/Fennec y"), "Fennec")

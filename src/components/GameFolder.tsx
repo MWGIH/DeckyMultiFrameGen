@@ -10,6 +10,7 @@ const SOURCES: Record<string, string> = {
   shortcut: "Found from the shortcut",
   heroic: "Found in Heroic",
   lutris: "Found in Lutris",
+  nadare: "Found in Nadare",
   picked: "Chosen by you",
 };
 
@@ -22,7 +23,7 @@ type Props = {
   onChanged: () => void;
 };
 
-// A non-Steam game's folder: found from its shortcut (or Heroic / Lutris), or chosen here when the shortcut starts a
+// A non-Steam game's folder: found from its shortcut (or Heroic / Lutris / Nadare), or chosen here when the shortcut starts a
 // launcher (EA app, Battle.net, ...) or the guess is wrong
 export function GameFolder({ appid, detail, locked, onChanged }: Props) {
   const [busy, setBusy] = useState(false);
@@ -86,7 +87,9 @@ export function GameFolder({ appid, detail, locked, onChanged }: Props) {
           <Field
             label={`Starts through ${via}`}
             description={
-              via === "Heroic" || via === "Lutris" || via === "Bottles" || via === "Legendary"
+              via === "Nadare"
+                ? "Steam's launch options reach the game through Nadare when you start it from Steam. If you start it from Nadare itself, add the same WINEDLLOVERRIDES (shown in Steam's launch options) to the game's Environment in Nadare. MAKO probably won't load with Nadare's Flatpak: its sandbox can't see MAKO's files. Many games Nadare runs have anti-cheat; mods in online games can put your account at risk."
+                : via === "Heroic" || via === "Lutris" || via === "Bottles" || via === "Legendary"
                 ? `The launch options set here have to reach the game through ${via}. If a method doesn't load, add the same WINEDLLOVERRIDES (shown in Steam's launch options) to the game's environment variables in ${via}.`
                 : `One Use choice per shortcut: it applies to the game in the folder above. Set Use to Off before switching the folder to another game ${via} starts.`
             }

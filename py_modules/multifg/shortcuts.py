@@ -1,5 +1,5 @@
-"""Non-Steam games added to Steam ("Add a non-Steam game", Heroic's or Lutris' "Add to Steam", store clients such as
-the EA app): their Steam shortcuts, and the folder the game itself is in.
+"""Non-Steam games added to Steam ("Add a non-Steam game", Heroic's, Lutris' or Nadare's "Add to Steam", store clients
+such as the EA app): their Steam shortcuts, and the folder the game itself is in.
 
 Reading shortcuts.vdf and the Heroic / Lutris lookups are adapted from HelixSR Manager (Unlicense, PeroTuncay).
 """
@@ -28,7 +28,7 @@ CLIENT_EXES = {
     "rockstarservice.exe": "Rockstar Games Launcher",
 }
 # Shortcuts that start a game through a Linux launcher (worth listing even before a folder is known)
-LAUNCH_HINTS = (("heroic://", "Heroic"), ("heroic", "Heroic"), ("lutris:rungame", "Lutris"), ("lutris", "Lutris"),
+LAUNCH_HINTS = (("io.github.frostlinuxdev.nadare", "Nadare"), ("nadare", "Nadare"), ("heroic://", "Heroic"), ("heroic", "Heroic"), ("lutris:rungame", "Lutris"), ("lutris", "Lutris"),
                 ("legendary launch", "Legendary"), ("bottles-cli run", "Bottles"), ("bottles", "Bottles"))
 
 
@@ -297,6 +297,63 @@ def _lutris_exe(home: Path, configpath: str, directory: str) -> str | None:
     return None
 
 
+# --- Nadare ----------------------------------------------------------------------------------------------------------
+# Nadare (github.com/frostlinuxdev/nadare, anime/gacha games on Linux) adds a game to Steam as a shortcut that starts
+# Nadare, not the game: Exe "/usr/bin/flatpak" with launch options "run io.github.frostlinuxdev.Nadare launch -p
+# "<profile>"" (or the AppImage / nadare with "launch -p ..."). Each profile in Nadare's config.json has the game's
+# install_dir. The Flatpak keeps its config in ~/.var/app/<id>/config/nadare, the AppImage in ~/.config/nadare; an
+# unstable build uses nadare-unstable.
+
+NADARE_FLATPAK = "io.github.frostlinuxdev.Nadare"
+_NADARE_PROFILE = re.compile(r'(?:^|\s)launch\s+-p\s+(?:"((?:[^"\\]|\\.)*)"|(\S+))')
+
+
+def nadare_profile(launch: str) -> str | None:
+    """The Nadare profile a shortcut starts, from its "launch -p <profile>"."""
+    m = _NADARE_PROFILE.search(launch or "")
+    if not m:
+        return None
+    return re.sub(r'\\([\\"])', r"\1", m.group(1)) if m.group(1) is not None else m.group(2)
+
+
+def _nadare_configs(home: Path, flatpak_first: bool) -> list[Path]:
+    flat = [home / ".var/app" / NADARE_FLATPAK / "config" / n / "config.json" for n in ("nadare", "nadare-unstable")]
+    native = [home / ".config" / n / "config.json" for n in ("nadare", "nadare-unstable")]
+    return flat + native if flatpak_first else native + flat
+
+
+def _host_dir(path: str) -> str | None:
+    """A folder as Nadare saved it; inside its Flatpak a host folder can show under /run/host."""
+    path = os.path.expanduser(path)
+    if os.path.isdir(path):
+        return path
+    if path.startswith("/run/host/") and os.path.isdir(path[len("/run/host"):]):
+        return path[len("/run/host"):]
+    return None
+
+
+def nadare_folder(home: Path, exe: str, launch: str) -> str | None:
+    """A Nadare game's folder: its profile's install_dir (or the folder of an absolute launch_exe in it)."""
+    profile = nadare_profile(launch)
+    if not profile:
+        return None
+    flatpak = "flatpak" in os.path.basename(exe).lower() or NADARE_FLATPAK.lower() in launch.lower()
+    for cfg in _nadare_configs(home, flatpak):
+        data = _read_json(cfg)
+        entry = ((data or {}).get("profiles") or {}).get(profile) if isinstance(data, dict) else None
+        if not isinstance(entry, dict):
+            continue
+        extra = entry.get("extra") if isinstance(entry.get("extra"), dict) else {}
+        value = lambda k: entry.get(k) or extra.get(k) or ""
+        exe_path = value("launch_exe")
+        if isinstance(exe_path, str) and os.path.isabs(exe_path) and (d := _host_dir(os.path.dirname(exe_path))):
+            return game_root(d)
+        folder = value("install_dir")
+        if isinstance(folder, str) and folder and (d := _host_dir(folder)):
+            return d
+    return None
+
+
 # --- the game's folder -----------------------------------------------------------------------------------------------
 
 def prefix_drive_c(sc: dict) -> str | None:
@@ -366,7 +423,7 @@ def evolution_folder(sc: dict) -> str | None:
 
 
 def resolve(home: Path, sc: dict) -> dict:
-    """Where a shortcut's game is: {folder (or None), source: "shortcut" | "heroic" | "lutris" | None, launcher}."""
+    """Where a shortcut's game is: {folder (or None), source: "shortcut" | "heroic" | "lutris" | "nadare" | None, launcher}."""
     exe, start, launch = sc["exe"], sc["start_dir"], sc["launch"]
     found = launcher(sc)
     client = _client(exe)
@@ -377,6 +434,9 @@ def resolve(home: Path, sc: dict) -> dict:
             folder = evolution_folder(sc) or folder   # the launcher's folder; the game may be elsewhere
     elif not client and (de := evolution_folder(sc)):
         folder, source = de, "shortcut"
+    elif found == "Nadare":
+        folder = nadare_folder(home, exe, launch)
+        source = "nadare" if folder else None
     elif not client and start and os.path.isdir(start) and (names := _exe_names(start)) \
             and not any(_client(n) for n in names):
         folder, source = game_root(start), "shortcut"
