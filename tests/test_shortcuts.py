@@ -367,10 +367,25 @@ class NadareTests(unittest.TestCase):
         self.assertEqual(r["launch_options"], nadare)
         self.assertFalse((self.hsr / "dxgi.dll").exists())
 
-    def test_silver_palace_gets_its_note(self):
+    def test_silver_palace_gets_its_note_and_winmm(self):
         (self.hsr / "SilverPalaceClient.exe").write_bytes(b"MZ")
+        win64 = self.hsr / "SilverPalace" / "Binaries" / "Win64"
+        (win64 / "AntiCheatExpert").mkdir(parents=True)
+        (win64 / "SilverPalaceClient-Win64-Shipping.exe").write_bytes(b"MZ")
         g = run(main.Plugin().get_game(str(self.FLATPAK_ID)))
         self.assertEqual(g["notes_key"], "silverpalaceclient.exe")
+        fgmod = self.home / "fgmod"
+        (fgmod / "fsr4-rdna2-valve-411-pre10").mkdir(parents=True)
+        (fgmod / "OptiScaler.dll").write_bytes(b"MZ OptiScaler build")
+        (fgmod / "OptiScaler.ini").write_text("[FrameGen]\nEnabled=auto\n")
+        (fgmod / "fsr4-rdna2-valve-411-pre10" / "amd_fidelityfx_upscaler_dx12.dll").write_bytes(b"FSR4")
+        nadare = 'run io.github.frostlinuxdev.Nadare launch -p "Honkai: Star Rail"'
+        r = run(main.Plugin().set_game_backend(str(self.FLATPAK_ID), "optiscaler", nadare, "dxgi.dll"))
+        self.assertTrue(r["opti"]["ok"], r)
+        self.assertEqual(r["opti"]["dll_name"], "winmm.dll")
+        self.assertIn("WINEDLLOVERRIDES=winmm=n,b", r["launch_options"])
+        self.assertEqual([p.parent.name for p in self.hsr.rglob("winmm.dll")], ["Win64"])
+        self.assertFalse(list(self.hsr.rglob("dxgi.dll")))
 
     def test_listed_in_the_picker(self):
         names = [g["name"] for g in run(main.Plugin().list_installed_games())["games"]]

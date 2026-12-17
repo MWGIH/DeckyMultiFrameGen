@@ -474,7 +474,11 @@ def _opti_launch(appid: str, managed: str, launch: str) -> str:
 async def _auto_patch_opti(appid: str, dll_name: str, launch: str, keep: str) -> dict:
     """OptiScaler patched into a game just set to a choice with it: with the proxy DLL the game was last patched with,
     else dll_name (the panel's default for the game). Returns {ok, error?, dll_name, launch_options}."""
-    dll = SETTINGS.game_value(appid, "opti_dll") or dll_name or "dxgi.dll"
+    known = None
+    if not SETTINGS.game_value(appid, "opti_dll") and _is_non_steam(appid):
+        game = _game_record(appid)
+        known = game_files.default_proxy_dll(game["install_path"]) if game and game.get("install_found") else None
+    dll = SETTINGS.game_value(appid, "opti_dll") or known or dll_name or "dxgi.dll"
     result = await OPTISCALER.patch_game(appid, dll, _without_mako(launch), _opti_variant(appid))
     if result.get("status") != "success":
         return {"ok": False, "error": result.get("message") or "Patching failed"}
