@@ -367,6 +367,11 @@ class NadareTests(unittest.TestCase):
         self.assertEqual(r["launch_options"], nadare)
         self.assertFalse((self.hsr / "dxgi.dll").exists())
 
+    def test_silver_palace_gets_its_note(self):
+        (self.hsr / "SilverPalaceClient.exe").write_bytes(b"MZ")
+        g = run(main.Plugin().get_game(str(self.FLATPAK_ID)))
+        self.assertEqual(g["notes_key"], "silverpalaceclient.exe")
+
     def test_listed_in_the_picker(self):
         names = [g["name"] for g in run(main.Plugin().list_installed_games())["games"]]
         for name in ("Honkai: Star Rail", "Wuthering Waves", "Gone"):

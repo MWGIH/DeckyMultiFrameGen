@@ -102,6 +102,10 @@ NOT_WORKING = {
     "soulframe.x64.exe": {"optiscaler": "Soulframe quits as soon as OptiScaler loads",
                           "helixsr": "Soulframe quits as soon as HelixSR Scaler (an OptiScaler build) loads",
                           "fsr4injector": "Soulframe has no FSR 3.1 DLL"},
+    # Silver Palace (Nadare, Epic, direct; SilverPalaceClient.exe in its folder): ships the publisher's anti-cheat; with a
+    # dxgi.dll in the game it stops at "shader compiling" with "Unknown error (dxgi.dll)" (user report, 2026-12-17).
+    # Nothing hidden yet, only a note (src/gameNotes.ts)
+    "silverpalaceclient.exe": {},
 }
 
 # HelixSR ways into a game (direct = FSR drop-in, scaler = HelixSR Scaler) that testing found break it: not offered
