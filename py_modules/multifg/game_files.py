@@ -102,7 +102,20 @@ NOT_WORKING = {
     "soulframe.x64.exe": {"optiscaler": "Soulframe quits as soon as OptiScaler loads",
                           "helixsr": "Soulframe quits as soon as HelixSR Scaler (an OptiScaler build) loads",
                           "fsr4injector": "Soulframe has no FSR 3.1 DLL"},
+    # Silver Palace (Nadare, Epic, direct; SilverPalaceClient.exe in its folder) ships Anti-Cheat Expert (ACE). A user
+    # (2026-12-17): dxgi.dll stops it at "shader compiling" with "Unknown error (dxgi.dll)"; version.dll makes ACE fail
+    # to load (error 998); OptiScaler as winmm.dll works (PROXY_DLL_BY_EXE), MAKO works. Note in src/gameNotes.ts
+    "silverpalaceclient.exe": {},
 }
+
+# Non-Steam games (by .exe, like NOT_WORKING) whose OptiScaler proxy DLL isn't dxgi.dll: the one that works. Steam
+# games are in src/optiscalerOptions.ts (PROXY_DLL_BY_GAME)
+PROXY_DLL_BY_EXE = {"silverpalaceclient.exe": "winmm.dll"}
+
+
+def default_proxy_dll(folder: str | None) -> str | None:
+    """The proxy DLL a non-Steam game known by its .exe needs, or None."""
+    return PROXY_DLL_BY_EXE.get(exe_key(folder) or "")
 
 # HelixSR ways into a game (direct = FSR drop-in, scaler = HelixSR Scaler) that testing found break it: not offered
 NO_HELIX_WAYS = {
