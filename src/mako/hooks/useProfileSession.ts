@@ -14,6 +14,18 @@ const PROFILE_SYNC_INTERVAL_MS = 2000;
 // this pick instead; a running game or stream clears it, as upstream follows the
 // backend after those.
 let idleEditingProfile: string | null = null;
+// Opening MAKO's profile dropdown in the Quick Access Menu can hide the menu
+// for a moment, which unmounts the panel before the pick lands (#67): the pick
+// then finishes on the old panel while the new one has already followed the
+// backend to Default. So the pick is noted as soon as it is made and handed to
+// whichever panel is mounted now.
+const idlePickListeners = new Set<(profileName: string) => void>();
+
+export function noteIdleProfilePick(profileName: string) {
+  if (Router.MainRunningApp) return;
+  idleEditingProfile = profileName;
+  idlePickListeners.forEach((listener) => listener(profileName));
+}
 
 interface ProfileSessionOptions {
   isInstalled: boolean;
@@ -164,6 +176,22 @@ export function useProfileSession({
       clearInterval(interval);
     };
   }, [loadProfileConfig, syncCurrentProfile]);
+
+  useEffect(() => {
+    const listener = (profileName: string) => {
+      if (profileName === editingProfileRef.current) return;
+      selectionRevisionRef.current += 1;
+      initializedProfileRef.current = true;
+      editingProfileRef.current = profileName;
+      setEditingProfile(profileName);
+      setProfileSynced(true);
+      void loadProfileConfig(profileName);
+    };
+    idlePickListeners.add(listener);
+    return () => {
+      idlePickListeners.delete(listener);
+    };
+  }, [loadProfileConfig]);
 
   const selectEditingProfile = useCallback((profileName: string) => {
     selectionRevisionRef.current += 1;
