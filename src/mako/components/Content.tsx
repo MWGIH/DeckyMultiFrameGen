@@ -17,7 +17,10 @@ import {
 } from "../hooks/useMakoHooks";
 import { useProfileManagement } from "../hooks/useProfileManagement";
 import { useInstallationActions } from "../hooks/useInstallationActions";
-import { useProfileSession } from "../hooks/useProfileSession";
+import {
+  noteIdleProfilePick,
+  useProfileSession,
+} from "../hooks/useProfileSession";
 import { useProfileConfigWriter } from "../hooks/useProfileConfigWriter";
 import {
   forgetPanel,
@@ -476,6 +479,8 @@ export function Content({ variant = "full" }: { variant?: "light" | "full" }) {
             restoredProfiles={restored?.profiles}
             onProfilesLoaded={setLoadedProfiles}
             onProfileChange={async (profileName) => {
+              // Decky MultiFrameGen: note the pick before anything awaits (#67)
+              noteIdleProfilePick(profileName);
               await flushConfigChanges();
               const result = await setCurrentProfile(profileName);
               if (!result.success)
