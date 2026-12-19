@@ -185,6 +185,7 @@ export enum ConfigFieldType {
 
 // Field name constants for type-safe access
 export const FRAME_GENERATION_MODEL = "frame_generation_model" as const;
+export const LSFG_MODEL = "lsfg_model" as const;
 export const MAKO_FG_MODE = "mako_fg_mode" as const;
 export const FG_CAMERA_INPUT = "fg_camera_input" as const;
 export const FG_MOVEMENT_INPUT = "fg_movement_input" as const;
@@ -231,6 +232,7 @@ export const HDR_QUALITY = "hdr_quality" as const;
 export const DISABLE_HDR_EXPOSURE = "disable_hdr_exposure" as const;
 export const GAMESCOPE_WSI_COMPATIBILITY = "gamescope_wsi_compatibility" as const;
 export const SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY = "swapchain_image_count_compatibility" as const;
+export const EXTRA_SWAPCHAIN_IMAGE = "extra_swapchain_image" as const;
 export const MAILBOX_PRESENTATION_COMPATIBILITY = "mailbox_presentation_compatibility" as const;
 export const EXTERNAL_VULKAN_LAYER = "external_vulkan_layer" as const;
 export const MANGOHUD_COUNT_REAL_FRAMES = "mangohud_count_real_frames" as const;
@@ -263,6 +265,12 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
     fieldType: ConfigFieldType.STRING,
     default: "mako-fg",
     description: "per-game frame generation model: lossless-scaling or mako-fg; requires a game restart"
+  },
+  lsfg_model: {
+    name: "lsfg_model",
+    fieldType: ConfigFieldType.STRING,
+    default: "lsfg-3.1",
+    description: "Lossless Scaling frame generation model used by lossless-scaling: lsfg-3.1 or lsfg-4.0; LSFG 4.0 runs only when Lossless.dll contains it, otherwise MAKO FG runs; requires a game restart"
   },
   mako_fg_mode: {
     name: "mako_fg_mode",
@@ -540,6 +548,12 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
     default: false,
     description: "preserve the application's requested swapchain image minimum for games that cannot start with generated-output headroom"
   },
+  extra_swapchain_image: {
+    name: "extra_swapchain_image",
+    fieldType: ConfigFieldType.BOOLEAN,
+    default: false,
+    description: "request one extra FIFO image with Game Swapchain Images for unscaled Fixed 2x or capped Fixed with scaling off or Native Resolution"
+  },
   mailbox_presentation_compatibility: {
     name: "mailbox_presentation_compatibility",
     fieldType: ConfigFieldType.BOOLEAN,
@@ -641,6 +655,7 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
 // Type-safe configuration data structure
 export interface ConfigurationData {
   frame_generation_model: string;
+  lsfg_model: string;
   mako_fg_mode: string;
   fg_camera_input: string;
   fg_movement_input: string;
@@ -687,6 +702,7 @@ export interface ConfigurationData {
   disable_hdr_exposure: boolean;
   gamescope_wsi_compatibility: boolean;
   swapchain_image_count_compatibility: boolean;
+  extra_swapchain_image: boolean;
   mailbox_presentation_compatibility: boolean;
   external_vulkan_layer: string;
   mangohud_count_real_frames: boolean;
@@ -716,6 +732,7 @@ export function getFieldNames(): string[] {
 export function getDefaults(): ConfigurationData {
   return {
     frame_generation_model: "mako-fg",
+    lsfg_model: "lsfg-3.1",
     mako_fg_mode: "balanced",
     fg_camera_input: "off",
     fg_movement_input: "off",
@@ -762,6 +779,7 @@ export function getDefaults(): ConfigurationData {
     disable_hdr_exposure: true,
     gamescope_wsi_compatibility: false,
     swapchain_image_count_compatibility: false,
+    extra_swapchain_image: false,
     mailbox_presentation_compatibility: false,
     external_vulkan_layer: "",
     mangohud_count_real_frames: false,
@@ -784,6 +802,7 @@ export function getDefaults(): ConfigurationData {
 export function getFieldTypes(): Record<string, ConfigFieldType> {
   return {
     frame_generation_model: ConfigFieldType.STRING,
+    lsfg_model: ConfigFieldType.STRING,
     mako_fg_mode: ConfigFieldType.STRING,
     fg_camera_input: ConfigFieldType.STRING,
     fg_movement_input: ConfigFieldType.STRING,
@@ -830,6 +849,7 @@ export function getFieldTypes(): Record<string, ConfigFieldType> {
     disable_hdr_exposure: ConfigFieldType.BOOLEAN,
     gamescope_wsi_compatibility: ConfigFieldType.BOOLEAN,
     swapchain_image_count_compatibility: ConfigFieldType.BOOLEAN,
+    extra_swapchain_image: ConfigFieldType.BOOLEAN,
     mailbox_presentation_compatibility: ConfigFieldType.BOOLEAN,
     external_vulkan_layer: ConfigFieldType.STRING,
     mangohud_count_real_frames: ConfigFieldType.BOOLEAN,

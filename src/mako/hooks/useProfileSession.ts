@@ -6,6 +6,27 @@ import type { SessionSnapshot } from "./panelSnapshot";
 
 const PROFILE_SYNC_INTERVAL_MS = 2000;
 
+// Decky MultiFrameGen: the profile picked to edit with no game running, kept
+// for this plugin load. Our panel remounts MAKO's controls whenever the Quick
+// Access Menu hides and shows again (opening the profile dropdown can do that),
+// and a fresh panel follows the backend's idle selection, which is Default, so
+// the pick snapped back (issue #64). A remount with no game running starts from
+// this pick instead; a running game or stream clears it, as upstream follows the
+// backend after those.
+let idleEditingProfile: string | null = null;
+// Opening MAKO's profile dropdown in the Quick Access Menu can hide the menu
+// for a moment, which unmounts the panel before the pick lands (#67): the pick
+// then finishes on the old panel while the new one has already followed the
+// backend to Default. So the pick is noted as soon as it is made and handed to
+// whichever panel is mounted now.
+const idlePickListeners = new Set<(profileName: string) => void>();
+
+export function noteIdleProfilePick(profileName: string) {
+  if (Router.MainRunningApp) return;
+  idleEditingProfile = profileName;
+  idlePickListeners.forEach((listener) => listener(profileName));
+}
+
 interface ProfileSessionOptions {
   isInstalled: boolean;
   loadProfileConfig: (profileName?: string) => Promise<void>;
@@ -34,13 +55,22 @@ export function useProfileSession({
     () =>
       restored?.gameRunning ? (Router.MainRunningApp ?? undefined) : undefined,
   );
-  const restoredProfile = restored?.profile ?? DEFAULT_PROFILE_NAME;
+  const [keptIdlePick] = useState(
+    () =>
+      (!Router.MainRunningApp &&
+        !restored?.gameRunning &&
+        !restored?.remotePlayRunning &&
+        idleEditingProfile) ||
+      null,
+  );
+  const restoredProfile =
+    keptIdlePick ?? restored?.profile ?? DEFAULT_PROFILE_NAME;
   const [editingProfile, setEditingProfile] = useState<string>(restoredProfile);
   const editingProfileRef = useRef<string>(restoredProfile);
   const gameWasRunningRef = useRef(false);
   const lastRunningAppRef = useRef<AppOverview | undefined>(undefined);
   const remoteWasRunningRef = useRef(false);
-  const initializedProfileRef = useRef(false);
+  const initializedProfileRef = useRef(Boolean(keptIdlePick));
   const selectionRevisionRef = useRef(0);
   const [profileSynced, setProfileSynced] = useState(false);
   const [remotePlayRunning, setRemotePlayRunning] = useState(
@@ -112,6 +142,7 @@ export function useProfileSession({
           setMainRunningApp(lastRunningAppRef.current);
           gameWasRunningRef.current = gameIsRunning;
           remoteWasRunningRef.current = remoteRunning;
+          if (gameIsRunning || remoteRunning) idleEditingProfile = null;
           if (gameIsRunning && editingProfileChanged && nextEditingProfile) {
             editingProfileRef.current = nextEditingProfile;
             setEditingProfile(nextEditingProfile);
@@ -146,8 +177,25 @@ export function useProfileSession({
     };
   }, [loadProfileConfig, syncCurrentProfile]);
 
+  useEffect(() => {
+    const listener = (profileName: string) => {
+      if (profileName === editingProfileRef.current) return;
+      selectionRevisionRef.current += 1;
+      initializedProfileRef.current = true;
+      editingProfileRef.current = profileName;
+      setEditingProfile(profileName);
+      setProfileSynced(true);
+      void loadProfileConfig(profileName);
+    };
+    idlePickListeners.add(listener);
+    return () => {
+      idlePickListeners.delete(listener);
+    };
+  }, [loadProfileConfig]);
+
   const selectEditingProfile = useCallback((profileName: string) => {
     selectionRevisionRef.current += 1;
+    if (!Router.MainRunningApp) idleEditingProfile = profileName;
     initializedProfileRef.current = true;
     editingProfileRef.current = profileName;
     setEditingProfile(profileName);

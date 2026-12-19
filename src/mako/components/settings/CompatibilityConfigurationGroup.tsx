@@ -7,6 +7,7 @@ import {
   DYNAMIC_CADENCE_PROBE_INTERVAL_SECONDS_VALUES,
   ENABLE_ZINK,
   ENABLE_LOW_LATENCY,
+  EXTRA_SWAPCHAIN_IMAGE,
   FORCE_ALSA_AUDIO,
   GAMESCOPE_WSI_COMPATIBILITY,
   MAILBOX_PRESENTATION_COMPATIBILITY,
@@ -220,8 +221,32 @@ export function CompatibilityConfigurationGroup({
               onChange={(value) =>
                 onConfigChange(SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY, value)
               }
+              bottomSeparator={config.swapchain_image_count_compatibility ? "none" : undefined}
             />
           </PanelSectionRow>
+
+          {config.swapchain_image_count_compatibility && (
+            <MakoRevealed>
+              <PanelSectionRow>
+                <ToggleField
+                  label={
+                    <MakoRestartLabel
+                      label={t(
+                        "CONFIG_EXTRA_SWAPCHAIN_IMAGE",
+                        "Extra Swapchain Image (Restart)",
+                      )}
+                    />
+                  }
+                  description={t(
+                    "CONFIG_EXTRA_SWAPCHAIN_IMAGE_DESC",
+                    "Requests one more image to reduce skips in Fixed mode. Use 2× with Scaling off, or 2×–5× with a Real FPS Limit and Scaling off or set to Native Resolution. Keep Mailbox Presentation off. Disable this option if the game fails to start.",
+                  )}
+                  checked={config.extra_swapchain_image}
+                  onChange={(value) => onConfigChange(EXTRA_SWAPCHAIN_IMAGE, value)}
+                />
+              </PanelSectionRow>
+            </MakoRevealed>
+          )}
 
           <PanelSectionRow>
             <ToggleField
