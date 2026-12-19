@@ -354,7 +354,7 @@ export function FpsMultiplierControl({
                   <MakoInfo>
                     {t(
                       "CONFIG_FG_MODEL_DESC",
-                      "MAKO FG installs alongside MAKO Renderer and needs no Lossless Scaling. LSFG Quality and LSFG Performance need Lossless Scaling and switch live; Performance is lighter but ghosts more. Changing to or from MAKO FG needs a restart.",
+                      "MAKO FG installs alongside MAKO Renderer and needs no Lossless Scaling. LSFG 3.1 Quality and LSFG 3.1 Performance need Lossless Scaling and switch live; Performance is lighter but ghosts more. LSFG 4.0 needs a Lossless Scaling version that includes it. Changing to or from MAKO FG or LSFG 4.0 needs a restart.",
                     )}
                   </MakoInfo>
                   <ModelWarning
@@ -422,7 +422,7 @@ export function FpsMultiplierControl({
                   }
                   description={t(
                     "CONFIG_FG_MOVEMENT_INPUT_DESC",
-                    "Lets Spectral Edge v2 react the moment your character starts, stops or changes direction, for 2 to 6% more GPU time: less ghosting and smearing after sudden moves. Pick the stick or keys that move your character. The game still gets every input.",
+                    "Can smooth out character movement and reduce ghosting and smearing when you start, stop or suddenly change direction. Pick the stick or keys that move your character.",
                   )}
                   childrenLayout="below"
                   childrenContainerWidth="max"
@@ -451,7 +451,7 @@ export function FpsMultiplierControl({
                   }
                   description={t(
                     "CONFIG_FG_CAMERA_INPUT_DESC",
-                    "Lets Spectral Edge v2 react the moment you start, stop or turn the camera, for 2 to 6% more GPU time: up to 30% less ghosting on characters when the camera reverses, and cleaner screen edges. Pick the stick or mouse that turns the camera. The game still gets every input.",
+                    "Can smooth out camera movement, reduce ghosting on characters when you reverse direction, and keep screen edges cleaner. Pick the stick or mouse that turns the camera.",
                   )}
                   childrenLayout="below"
                   childrenContainerWidth="max"

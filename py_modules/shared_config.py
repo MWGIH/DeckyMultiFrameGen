@@ -248,6 +248,9 @@ class ConfigFieldDefinition(TypedDict):
 
 
 FRAME_GENERATION_MODEL_VALUES = ("lossless-scaling", "mako-fg")
+LSFG_MODEL_VALUES = ("lsfg-3.1", "lsfg-4.0")
+# Tester builds before the 5.9.0 release saved LSFG 4.0 as "lsfg-4"; see CLEANUPS.md.
+LEGACY_LSFG_MODEL_NAMES = {"lsfg-4": "lsfg-4.0"}
 MAKO_FG_MODE_VALUES = ("quality", "balanced", "performance", "extra-performance")
 FG_CAMERA_INPUT_VALUES = ("off", "right-stick", "left-stick", "mouse")
 FG_MOVEMENT_INPUT_VALUES = ("off", "left-stick", "right-stick", "wasd", "arrows")
@@ -258,6 +261,12 @@ CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
         "fieldType": ConfigFieldType.STRING,
         "default": "mako-fg",
         "description": "per-game frame generation model: lossless-scaling or mako-fg; requires a game restart",
+        "location": "toml"
+    },
+    "lsfg_model": {
+        "fieldType": ConfigFieldType.STRING,
+        "default": "lsfg-3.1",
+        "description": "Lossless Scaling frame generation model used by lossless-scaling: lsfg-3.1 or lsfg-4.0; LSFG 4.0 runs only when Lossless.dll contains it, otherwise MAKO FG runs; requires a game restart",
         "location": "toml"
     },
     "mako_fg_mode": {
@@ -578,6 +587,13 @@ CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
         "fieldType": ConfigFieldType.BOOLEAN,
         "default": False,
         "description": "preserve the application's requested swapchain image minimum for games that cannot start with generated-output headroom",
+        "location": "profile"
+    },
+
+    "extra_swapchain_image": {
+        "fieldType": ConfigFieldType.BOOLEAN,
+        "default": False,
+        "description": "request one extra FIFO image with Game Swapchain Images for unscaled Fixed 2x or capped Fixed with scaling off or Native Resolution",
         "location": "profile"
     },
 

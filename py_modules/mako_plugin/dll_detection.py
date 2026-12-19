@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import List, Literal
 from dataclasses import dataclass
 
+from shared_config import LSFG_MODEL_VALUES
+
 from .base_service import BaseService
 from .constants import (
     ENV_MAKO_DLL_PATH, ENV_XDG_DATA_HOME,
@@ -50,6 +52,25 @@ class _ModelInspectionCache:
     status: ModelStatusResponse
 
 
+
+def library_folders_in_vdf(vdf_path: Path) -> List[Path]:
+    """Return the absolute library folders a libraryfolders.vdf lists, in order.
+
+    Unreadable or missing files list none; existence is left to the caller.
+    """
+    try:
+        if vdf_path.stat().st_size > 1 << 20:
+            return []
+        content = vdf_path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return []
+    folders = []
+    for value in re.findall(r'"path"\s*"([^"]+)"', content, re.IGNORECASE):
+        folder = Path(value.replace("\\\\", "/").replace("\\", "/"))
+        if folder.is_absolute():
+            folders.append(folder)
+    return folders
+
 class DllDetectionService(BaseService):
     """Service for detecting Lossless Scaling DLL"""
 
@@ -74,17 +95,28 @@ class DllDetectionService(BaseService):
         arguments = ("--ls1", method, "--sharpness", str(sharpness), "--no-fp16")
         return self._check_model(dll, arguments, "ls1")
 
-    def check_frame_generation_model(self, dll: str, allow_fp16: bool) -> ModelStatusResponse:
-        """Inspect the LSFG registry at the selected arithmetic precision."""
-        if type(allow_fp16) is not bool:
+    def check_frame_generation_model(
+        self, dll: str, allow_fp16: bool, lsfg_model: str = LSFG_MODEL_VALUES[0],
+    ) -> ModelStatusResponse:
+        """Inspect the selected LSFG model at the selected arithmetic precision.
+
+        Only LSFG 4.0 names its model, so LSFG 3.1 checks keep working with
+        inspectors that predate --lsfg-model.
+        """
+        if type(allow_fp16) is not bool or lsfg_model not in LSFG_MODEL_VALUES:
             return _model_status(None, "invalid-selection")
         arguments = ("--lsfg",) if allow_fp16 else ("--lsfg", "--no-fp16")
+        if lsfg_model == "lsfg-4.0":
+            return self._check_model(
+                dll, (*arguments, "--lsfg-model", lsfg_model), "lsfg-4.0",
+            )
         return self._check_model(dll, arguments, "lsfg")
 
     def _check_model(
-        self, dll: str, arguments: tuple[str, ...], family: Literal["ls1", "lsfg"],
+        self, dll: str, arguments: tuple[str, ...],
+        family: Literal["ls1", "lsfg", "lsfg-4.0"],
     ) -> ModelStatusResponse:
-        """One bounded cache slot per family; share discovery and protocol checks.
+        """One bounded cache slot per model; share discovery and protocol checks.
 
         File replacement invalidates even same-size/restored-mtime inputs.
         The five-minute lifetime also retries translator/runtime updates.
@@ -358,16 +390,7 @@ class DllDetectionService(BaseService):
         library_paths = []
 
         try:
-            with open(vdf_path, 'r', encoding='utf-8', errors='ignore') as f:
-                content = f.read()
-
-            path_pattern = r'"path"\s*"([^"]+)"'
-            matches = re.findall(path_pattern, content, re.IGNORECASE)
-
-            for path_match in matches:
-                path = path_match.replace('\\\\', '/').replace('\\', '/')
-                library_path = Path(path)
-
+            for library_path in library_folders_in_vdf(vdf_path):
                 if library_path.exists() and (library_path / "steamapps").exists():
                     library_paths.append(str(library_path))
                     self.log.info(f"Found additional Steam library: {library_path}")
