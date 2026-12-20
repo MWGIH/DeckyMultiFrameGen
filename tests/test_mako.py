@@ -38,6 +38,52 @@ class MakoLaunchOptionTests(unittest.TestCase):
         r = run(p.set_game_backend("4115450", "none", "-dx12"))
         self.assertEqual((r["removed"], r["launch_options"]), ([], None))
 
+    def test_xivlauncher_games_keep_mako_out_of_the_launcher(self):
+        support.reset_home()
+        runner = main._mako_runner()
+        scoped = f"MAKO_PROFILE=multifg/game-only {runner} %command%"
+        # Steam's FINAL FANTASY XIV Online (XLM as its compatibility tool) and its Free Trial
+        self.assertEqual(main._with_mako("", "39210"), scoped)
+        self.assertEqual(main._with_mako("--debug", "312060"), f"{scoped} --debug")
+        self.assertEqual(main._with_mako(main._with_mako("", "39210"), "39210"), scoped)
+        self.assertEqual(main._without_mako(scoped), "")
+        self.assertEqual(main._without_mako(f"PROTON_LOG=1 {scoped} -x"), "PROTON_LOG=1 %command% -x")
+        self.assertTrue(main._MAKO_RUNNER.search(scoped + " "))
+        # any other game: unchanged
+        self.assertEqual(main._with_mako("", "1091500"), f"{runner} %command%")
+        self.assertEqual(main._with_mako(""), f"{runner} %command%")
+
+    def test_xivlauncher_shortcuts_are_recognised(self):
+        from multifg import mako_scope
+        flatpak = {"exe": '"/usr/bin/flatpak"', "launch": "run --branch=stable --arch=x86_64 --command=xivlauncher "
+                                                            "dev.goats.xivlauncher"}
+        self.assertIsNotNone(mako_scope.game_for("3000000000", flatpak))
+        self.assertIsNotNone(mako_scope.game_for("3000000001", {"exe": "/home/deck/xlcore/XIVLauncher.Core", "launch": ""}))
+        self.assertIsNotNone(mako_scope.game_for("3000000002", {"exe": "/home/deck/.local/bin/xlm", "launch": "launch"}))
+        self.assertIsNone(mako_scope.game_for("3000000003", {"exe": "/usr/bin/flatpak",
+                                                             "launch": "run com.heroicgameslauncher.hgl"}))
+        self.assertIsNone(mako_scope.game_for("1091500"))
+
+    def test_the_games_mako_profile_matches_the_game_not_its_launcher(self):
+        from multifg import mako_scope
+        support.reset_home()
+        svc = main.MAKO.configuration_service
+        game = mako_scope.game_for("39210")
+        r = mako_scope.ensure_profile(svc, "39210", "FINAL FANTASY XIV Online", game)
+        self.assertTrue(r["ok"], r)
+        profile = r["profile"]
+        data = svc._get_profile_data()
+        self.assertEqual(svc._processes_for_config(data["profiles"][profile]), ["ffxiv_dx11.exe"])
+        # a capture made while the launcher ran also saved the launcher: it's taken out again
+        data["profiles"][profile]["active_in"] = "XIVLauncher.Core, ffxiv_dx11.exe, xlm"
+        svc._save_profile_data(data)
+        r = mako_scope.ensure_profile(svc, "39210", "FINAL FANTASY XIV Online", game)
+        self.assertEqual((r["ok"], r["profile"], r["changed"]), (True, profile, True))
+        data = svc._get_profile_data()
+        self.assertEqual(svc._processes_for_config(data["profiles"][profile]), ["ffxiv_dx11.exe"])
+        r = mako_scope.ensure_profile(svc, "39210", "FINAL FANTASY XIV Online", game)
+        self.assertEqual((r["ok"], r["changed"]), (True, False))
+
     def test_mako_methods_are_exposed_with_a_prefix(self):
         for name in ("mako_install_mako", "mako_check_mako_installed", "mako_get_profiles", "mako_get_launch_option"):
             self.assertTrue(callable(getattr(main.Plugin, name)), name)
