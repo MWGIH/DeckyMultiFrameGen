@@ -18,9 +18,11 @@ import re
 
 # MAKO_PROFILE for these games: no MAKO profile can have this name ("/" isn't allowed in one: validate_profile_name)
 NO_PROFILE = "multifg/game-only"
-ASSIGNMENT = f"MAKO_PROFILE={NO_PROFILE}"
-# the assignment as it appears in launch options, quoted or not
-ASSIGNMENT_RE = r"""MAKO_PROFILE=(?:'multifg/game-only'|"multifg/game-only"|multifg/game-only)\s+"""
+# Through env, so it reaches MAKO's launcher wherever that sits: a shell assignment only works at the start of the
+# launch options, and another tool's launcher in front (e.g. "~/.dlo/run %command%") would take it as its program
+ASSIGNMENT = f"env MAKO_PROFILE={NO_PROFILE}"
+# the setting as it appears in launch options, quoted or not, with env or as 1.22.0's bare assignment
+ASSIGNMENT_RE = r"""(?:env\s+)?MAKO_PROFILE=(?:'multifg/game-only'|"multifg/game-only"|multifg/game-only)\s+"""
 
 GAMES = [
     {

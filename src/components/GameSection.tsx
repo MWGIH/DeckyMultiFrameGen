@@ -236,8 +236,7 @@ export function GameSection({
     const id = Number(selected.appid);
     let cancelled = false;
     readLaunchOptions(id).then(async (current) => {
-      if (cancelled || current === null || !/mako-(?:run|launch)/.test(current) || current.includes("MAKO_PROFILE="))
-        return;
+      if (cancelled || current === null || !/mako-(?:run|launch)/.test(current)) return;
       const r = await makoGameLaunchOptions(current, true, selected.appid);
       if (cancelled || !r.ok || !r.game_only || r.launch_options === undefined || r.launch_options === current) return;
       toast(

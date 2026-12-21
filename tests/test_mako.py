@@ -41,7 +41,7 @@ class MakoLaunchOptionTests(unittest.TestCase):
     def test_xivlauncher_games_keep_mako_out_of_the_launcher(self):
         support.reset_home()
         runner = main._mako_runner()
-        scoped = f"MAKO_PROFILE=multifg/game-only {runner} %command%"
+        scoped = f"env MAKO_PROFILE=multifg/game-only {runner} %command%"
         # Steam's FINAL FANTASY XIV Online (XLM as its compatibility tool) and its Free Trial
         self.assertEqual(main._with_mako("", "39210"), scoped)
         self.assertEqual(main._with_mako("--debug", "312060"), f"{scoped} --debug")
@@ -49,6 +49,11 @@ class MakoLaunchOptionTests(unittest.TestCase):
         self.assertEqual(main._without_mako(scoped), "")
         self.assertEqual(main._without_mako(f"PROTON_LOG=1 {scoped} -x"), "PROTON_LOG=1 %command% -x")
         self.assertTrue(main._MAKO_RUNNER.search(scoped + " "))
+        # another tool's launcher in front (seen on a Deck): 1.22.0 put a bare MAKO_PROFILE= after it, which that
+        # launcher then ran as its program
+        dlo = f"~/.dlo/run MAKO_PROFILE=multifg/game-only {runner} %command%"
+        self.assertEqual(main._with_mako(dlo, "312060"), f"~/.dlo/run env MAKO_PROFILE=multifg/game-only {runner} %command%")
+        self.assertEqual(main._without_mako(dlo), "~/.dlo/run %command%")
         # any other game: unchanged
         self.assertEqual(main._with_mako("", "1091500"), f"{runner} %command%")
         self.assertEqual(main._with_mako(""), f"{runner} %command%")
