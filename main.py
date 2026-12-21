@@ -15,7 +15,7 @@ from multifg.anrfg import ANRFG
 from multifg.fsr4injector import FSR4Injector
 from multifg.helixsr import OPTI_RELEASE, HelixSR
 from multifg.opti_job import OptiInstallJob
-from multifg import fsr4lite, fsr4overrides, ingame_fg, telemetry
+from multifg import fsr4lite, fsr4overrides, ingame_fg, mako_scope, telemetry
 from multifg.fps import FpsMonitor, Store as FpsStore
 from multifg.optiscaler import FSR4_VARIANTS, OPTISCALER_ARCHIVE_ASSET, OptiScaler
 from multifg.settings import Settings
@@ -279,7 +279,9 @@ OPTISCALER._game_record = _opti_record
 _OVERRIDES = re.compile(r'\bWINEDLLOVERRIDES=("[^"]*"|\S*)\s*')
 
 
-_MAKO_RUNNER = re.compile(r"""(?:'[^']*mako-(?:run|launch)'|"[^"]*mako-(?:run|launch)"|\S*mako-(?:run|launch))\s+""")
+# MAKO's launcher, with the MAKO_PROFILE that keeps MAKO out of a game's launcher in front of it (multifg/mako_scope.py)
+_MAKO_RUNNER = re.compile(rf"""(?:{mako_scope.ASSIGNMENT_RE})?"""
+                          r"""(?:'[^']*mako-(?:run|launch)'|"[^"]*mako-(?:run|launch)"|\S*mako-(?:run|launch))\s+""")
 
 
 def _tidy(rest: str) -> str:
@@ -313,9 +315,42 @@ def _mako_runner() -> str:
     return MAKO.installation_service.get_launch_script_path()
 
 
-def _with_mako(options: str) -> str:
-    """MAKO's launcher put in front of %command%, keeping everything else the game had."""
+def _mako_game_only(appid) -> dict | None:
+    """The game's entry in mako_scope.GAMES when it starts through a launcher MAKO must keep out of (XIVLauncher for
+    FINAL FANTASY XIV), else None."""
+    if appid is None or appid == "":
+        return None
+    try:
+        appid = _valid_appid(appid)
+    except ValueError:
+        return None
+    sc = shortcuts.find(HOME, appid) if int(appid) >= 0x80000000 else None
+    return mako_scope.game_for(appid, sc)
+
+
+def _mako_game_profile(appid: str, game: dict) -> None:
+    """MAKO's profile for a game in mako_scope.GAMES set to match the game's executable (logged, never raised: the
+    launch options are right either way and MAKO's own panel can still make the profile)."""
+    try:
+        record = _game_record(appid)
+        r = mako_scope.ensure_profile(MAKO.configuration_service, appid, (record or {}).get("name") or "", game)
+        if not r.get("ok"):
+            decky.logger.warning(f"MAKO profile for {appid}: {r.get('error')}")
+        elif r.get("changed"):
+            decky.logger.info(f"MAKO profile {r.get('profile')} for {appid} now matches {game['processes']}")
+    except Exception:
+        decky.logger.exception(f"MAKO profile for {appid}")
+
+
+def _with_mako(options: str, appid=None) -> str:
+    """MAKO's launcher put in front of %command%, keeping everything else the game had. For a game whose launcher
+    MAKO must keep out of (mako_scope.GAMES), with the MAKO_PROFILE that does that, and the game's MAKO profile set to
+    match the game's executable."""
     runner = shlex.quote(_mako_runner())
+    game = _mako_game_only(appid)
+    if game:
+        runner = f"{mako_scope.ASSIGNMENT} {runner}"
+        _mako_game_profile(str(appid), game)
     base = _without_mako(options)
     if "%command%" in base:
         return base.replace("%command%", f"{runner} %command%", 1)
@@ -374,7 +409,7 @@ async def _clear_game(appid: str, folder: str, keep: str, launch: str) -> dict:
         new_launch = _without_mako(new_launch)
         removed.append("MAKO")
     elif "mako" in keeps and Path(_mako_runner()).is_file():
-        new_launch = _with_mako(new_launch)
+        new_launch = _with_mako(new_launch, appid)
     return {"ok": True, "removed": removed,
             "launch_options": new_launch if new_launch != launch else None}
 
@@ -471,7 +506,7 @@ async def _auto_patch_opti(appid: str, dll_name: str, launch: str, keep: str) ->
     SETTINGS.set_game_value(appid, "opti_dll", dll)
     options = _opti_launch(appid, result.get("launch_options") or "", _without_mako(launch))
     if "mako" in keep.split("+") and Path(_mako_runner()).is_file():
-        options = _with_mako(options)
+        options = _with_mako(options, appid)
     return {"ok": True, "dll_name": dll, "launch_options": options}
 
 
@@ -930,14 +965,16 @@ class Plugin:
         """Games set to a choice with MAKO (their launch options carry MAKO's launcher)."""
         return SETTINGS.games_using("mako")
 
-    async def mako_game_launch_options(self, current_launch_options: str, enable: bool) -> dict:
-        """The launch options with MAKO's launcher added or taken out."""
+    async def mako_game_launch_options(self, current_launch_options: str, enable: bool, appid: str = "") -> dict:
+        """The launch options with MAKO's launcher added or taken out (for appid: see _with_mako)."""
         installed = Path(_mako_runner()).is_file()
         if enable and not installed:
             return {"ok": False, "error": "Install MAKO first", "installed": False}
-        new = _with_mako(current_launch_options) if enable else _without_mako(current_launch_options)
+        new = await asyncio.to_thread(_with_mako, current_launch_options, appid) if enable \
+            else _without_mako(current_launch_options)
         return {"ok": True, "installed": installed, "launch_options": new,
-                "enabled": bool(_MAKO_RUNNER.search(new + " ")), "runner": _mako_runner()}
+                "enabled": bool(_MAKO_RUNNER.search(new + " ")), "runner": _mako_runner(),
+                "game_only": bool(_mako_game_only(appid))}
 
     # --- HelixSR ---
 
@@ -1374,7 +1411,7 @@ class Plugin:
             result["launch_options"] = _opti_launch(str(appid), result.get("launch_options") or "",
                                                     _without_mako(launch))
         if result.get("launch_options") and "mako" in keep.split("+") and Path(_mako_runner()).is_file():
-            result["launch_options"] = _with_mako(result["launch_options"])
+            result["launch_options"] = _with_mako(result["launch_options"], appid)
         if result.get("status") == "success":
             result["launch_options"] = await asyncio.to_thread(
                 _direct_start, str(appid), keep, result.get("launch_options") or launch)
@@ -1394,7 +1431,7 @@ class Plugin:
             return {"status": "error", "message": str(exc)}
         if result.get("status") == "success" and "mako" in SETTINGS.game_choice(str(appid)).split("+") \
                 and Path(_mako_runner()).is_file():
-            result["launch_options"] = _with_mako(result.get("launch_options") or "")
+            result["launch_options"] = _with_mako(result.get("launch_options") or "", appid)
         return result
 
     # --- updates ---

@@ -88,7 +88,7 @@ export const logError = callable<[message: string], void>("log_error");
 
 export const makoGames = callable<[], string[]>("mako_games");
 export const makoGameLaunchOptions = callable<
-  [current_launch_options: string, enable: boolean],
+  [current_launch_options: string, enable: boolean, appid?: string],
   {
     ok: boolean;
     error?: string;
@@ -96,6 +96,8 @@ export const makoGameLaunchOptions = callable<
     launch_options?: string;
     enabled?: boolean;
     runner?: string;
+    // MAKO is kept out of the game's own launcher (XIVLauncher for FINAL FANTASY XIV)
+    game_only?: boolean;
   }
 >("mako_game_launch_options");
 
