@@ -228,6 +228,27 @@ export function GameSection({
       cancelled = true;
     };
   }, [selected?.appid, detail?.ok, detail?.backend, switching, gameRunning]);
+  // A game whose launcher MAKO has to stay out of (XIVLauncher for FINAL FANTASY XIV) set to MAKO before the plugin
+  // did that: its launch options get the setting that keeps MAKO in the game only
+  useEffect(() => {
+    if (!selected || !detail?.ok || switching !== null || gameRunning) return;
+    if (!parts(detail.backend ?? "none").includes("mako")) return;
+    const id = Number(selected.appid);
+    let cancelled = false;
+    readLaunchOptions(id).then(async (current) => {
+      if (cancelled || current === null || !/mako-(?:run|launch)/.test(current)) return;
+      const r = await makoGameLaunchOptions(current, true, selected.appid);
+      if (cancelled || !r.ok || !r.game_only || r.launch_options === undefined || r.launch_options === current) return;
+      toast(
+        writeLaunchOptions(id, r.launch_options)
+          ? "MAKO now stays out of the game's launcher and only runs in the game."
+          : `Set the game's launch options in Steam to: ${r.launch_options}`,
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selected?.appid, detail?.ok, detail?.backend, switching, gameRunning]);
   // HelixSR / HelixSR + MAKO chosen but HelixSR not in the game: choosing doesn't put it in a game with anti-cheat
   // (or it failed), so a note under Use says so until it's installed from Game options
   const visible = useQuickAccessVisible();

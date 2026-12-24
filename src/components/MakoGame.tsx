@@ -30,7 +30,7 @@ export function MakoGame({ appid, makoInstalled }: { appid: string; makoInstalle
     try {
       const current = await readLaunchOptions(id);
       if (current === null) return toast("Couldn't read the game's launch options.");
-      const r = await makoGameLaunchOptions(current, enable);
+      const r = await makoGameLaunchOptions(current, enable, appid);
       if (!r.ok || r.launch_options === undefined) return toast(r.error ?? "Couldn't change the launch options");
       if (!writeLaunchOptions(id, r.launch_options)) {
         toast(`Couldn't set the launch options. Set them in Steam: ${r.launch_options || "(empty)"}`);
