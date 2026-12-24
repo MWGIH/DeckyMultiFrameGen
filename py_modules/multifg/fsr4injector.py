@@ -26,6 +26,17 @@ ARCHIVE = "FSR4Injector-{version}.zip"
 EULA_URL = "https://www.amd.com/en/legal/eula/amd-software-eula.html"
 # Upstream modules used here, in import order (fsr4_install imports fsr4_dll)
 MODULES = ("fsr4_dll", "fsr4_gpu", "fsr4_install", "fsr4_games")
+# FSR4 Injector 2.0 replaced those Python modules with a native backend, which this plugin can't drive yet
+# (issue #71), so releases from 2.0 on are not offered: the last 1.x release is used instead.
+SUPPORTED_BEFORE = (2,)
+PINNED_TAG = "1.4.0"
+
+
+def _supported(version: str) -> bool:
+    try:
+        return tuple(int(p) for p in version.split(".")[:1]) < SUPPORTED_BEFORE
+    except ValueError:
+        return False
 
 
 class FSR4Injector:
@@ -121,6 +132,10 @@ class FSR4Injector:
         rel = updates.latest_release(REPO)
         tag = rel.get("tag_name") or ""
         version = tag.removeprefix("v")
+        if not _supported(version):
+            tag, version = PINNED_TAG, PINNED_TAG.removeprefix("v")
+            rel = {"tag_name": tag, "prerelease": False, "draft": False,
+                   "assets": updates.release_assets(REPO, tag)}
         name = ARCHIVE.format(version=version)
         asset = next((a for a in rel.get("assets", []) if a.get("name") == name), None)
         out = None
@@ -208,9 +223,11 @@ class FSR4Injector:
             tmp = self.base / "plugin.partial"
             shutil.rmtree(tmp, ignore_errors=True)
             _extract(zip_path, tmp)
-            if not (tmp / "bin" / "amdxc64.dll").is_file() or not (tmp / "plugin.json").is_file():
+            if (not (tmp / "bin" / "amdxc64.dll").is_file() or not (tmp / "plugin.json").is_file()
+                    or not all((tmp / f"{m}.py").is_file() for m in MODULES)):
                 shutil.rmtree(tmp, ignore_errors=True)
-                raise RuntimeError("The FSR4 Injector release is missing its files.")
+                raise RuntimeError("This FSR4 Injector release is missing files this plugin needs. "
+                                   "Your installed copy was kept.")
             with self.lock:
                 shutil.rmtree(self.plugin_dir, ignore_errors=True)
                 tmp.rename(self.plugin_dir)
