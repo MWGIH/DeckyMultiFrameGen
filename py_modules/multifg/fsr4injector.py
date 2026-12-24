@@ -5,6 +5,12 @@ Its release ZIP is downloaded from GitHub (checked against GitHub's SHA-256) and
 folder. Its own Python modules (BSD-3-Clause) then do the work, loaded from that copy, so an update follows upstream:
 fsr4_dll fetches AMD's amdxcffx64.dll from AMD's servers and checks it, fsr4_install puts the shim and AMD's DLL next to
 a game's FidelityFX DLL and takes them out again (with the launch options), fsr4_gpu reads the GPU.
+
+FSR4 Injector 2.0 replaced those Python modules with a native program (issue #71). The files it puts in games did not
+change: its amdxc64.dll is byte for byte 1.4.0's, and its AMD library comes from the same driver with the same checksum.
+So from 2.0 on the install steps stay those of the last 1.x release (1.4.0, still downloaded unchanged from its tag),
+and only the shim, the one file of the game set-up that a release builds itself, is taken from the newest release: its
+bin/amdxc64.dll (LGPL-2.1+, with its notices) is copied out of the unchanged release ZIP. No 2.x code is run or changed.
 """
 
 import hashlib
@@ -26,10 +32,12 @@ ARCHIVE = "FSR4Injector-{version}.zip"
 EULA_URL = "https://www.amd.com/en/legal/eula/amd-software-eula.html"
 # Upstream modules used here, in import order (fsr4_install imports fsr4_dll)
 MODULES = ("fsr4_dll", "fsr4_gpu", "fsr4_install", "fsr4_games")
-# FSR4 Injector 2.0 replaced those Python modules with a native backend, which this plugin can't drive yet
-# (issue #71), so releases from 2.0 on are not offered: the last 1.x release is used instead.
+# FSR4 Injector 2.0 replaced those Python modules with a native backend (issue #71): from 2.0 on, the install steps
+# come from the last 1.x release and only the shim from the newest one (see above)
 SUPPORTED_BEFORE = (2,)
 PINNED_TAG = "1.4.0"
+# What is kept of a newer release next to its shim: the shim's licence and the release's notices
+SHIM_FILES = ("bin/amdxc64.dll", "shim/COPYING.LIB", "NOTICE", "LICENSE", "ADDITIONAL-TERMS.md", "plugin.json")
 
 
 def _supported(version: str) -> bool:
@@ -42,7 +50,8 @@ def _supported(version: str) -> bool:
 class FSR4Injector:
     def __init__(self, state_dir: Path, settings_dir: Path):
         self.base = state_dir / "fsr4injector"
-        self.plugin_dir = self.base / "plugin"      # the unpacked upstream release
+        self.plugin_dir = self.base / "plugin"      # the unpacked upstream release (the last 1.x one, from 2.0 on)
+        self.shim_dir = self.base / "shim"          # from 2.0 on: the newest release's shim and notices
         self.ffx = self.base / "amdxcffx64.dll"      # AMD's library, fetched from AMD
         self.manifest_path = settings_dir / "fsr4injector-manifest.json"
         self.lock = threading.RLock()
@@ -55,15 +64,26 @@ class FSR4Injector:
 
     # --- the upstream copy ---------------------------------------------------------------------------------------
 
-    def version(self) -> str | None:
-        try:
-            return json.loads((self.plugin_dir / "plugin.json").read_text())["version"]
-        except (OSError, ValueError, KeyError, TypeError):
+    def logic_version(self) -> str | None:
+        """The release whose Python modules do the install steps."""
+        return _read_version(self.plugin_dir)
+
+    def shim_version(self) -> str | None:
+        """The newer release (2.0 on) whose shim is used; None when the shim is the install release's own."""
+        if not (self.shim_dir / "bin" / "amdxc64.dll").is_file():
             return None
+        return _read_version(self.shim_dir)
+
+    def version(self) -> str | None:
+        """The FSR4 Injector release the panel names: the newest one used, for its shim or for everything."""
+        logic, shim = self.logic_version(), self.shim_version()
+        if logic and shim and updates.newer(shim, logic):
+            return shim
+        return logic
 
     def mods(self):
         """The upstream modules of the unpacked release, reloaded after an update; None when it isn't unpacked."""
-        version = self.version()
+        version = self.logic_version()
         if not version or not all((self.plugin_dir / f"{m}.py").is_file() for m in MODULES):
             return None
         with self.lock:
@@ -86,6 +106,8 @@ class FSR4Injector:
             return mods
 
     def shim(self) -> Path:
+        if self.version() != self.logic_version():
+            return self.shim_dir / "bin" / "amdxc64.dll"
         return self.plugin_dir / "bin" / "amdxc64.dll"
 
     def manifest(self):
@@ -126,23 +148,19 @@ class FSR4Injector:
     # --- releases ------------------------------------------------------------------------------------------------
 
     def latest(self, refresh: bool = False) -> dict | None:
-        """FSR4 Injector's newest stable release with its ZIP: {version, tag, name, url, size, sha256}."""
+        """FSR4 Injector's newest stable release: {version, logic_version, shim, tag, name, url, size, sha256}. The ZIP
+        (name, url, ...) is the one whose modules do the install steps (logic_version); from 2.0 on that is the last 1.x
+        release and shim is the newest release's ZIP ({version, tag, name, url, size, sha256}), else None."""
         if not refresh and self._latest and self._latest[0] > time.time() - 3600:
             return self._latest[1]
         rel = updates.latest_release(REPO)
-        tag = rel.get("tag_name") or ""
-        version = tag.removeprefix("v")
-        if not _supported(version):
-            tag, version = PINNED_TAG, PINNED_TAG.removeprefix("v")
-            rel = {"tag_name": tag, "prerelease": False, "draft": False,
-                   "assets": updates.release_assets(REPO, tag)}
-        name = ARCHIVE.format(version=version)
-        asset = next((a for a in rel.get("assets", []) if a.get("name") == name), None)
-        out = None
-        if asset and not rel.get("draft") and not rel.get("prerelease"):
-            digest = asset.get("digest") or ""
-            out = {"version": version, "tag": tag, "name": name, "url": asset["browser_download_url"],
-                   "size": asset.get("size"), "sha256": digest[7:].lower() if digest.startswith("sha256:") else None}
+        out = _asset(rel)
+        if out and not _supported(out["version"]):
+            # 2.0 on: its shim, with the install steps of the last 1.x release
+            logic = _asset({"tag_name": PINNED_TAG, "assets": updates.release_assets(REPO, PINNED_TAG)})
+            out = {**logic, "logic_version": logic["version"], "version": out["version"], "shim": out} if logic else None
+        elif out:
+            out.update(logic_version=out["version"], shim=None)
         self._latest = (time.time(), out)
         return out
 
@@ -155,6 +173,7 @@ class FSR4Injector:
         manifest = self.manifest()
         return {
             "version": self.version(),
+            "logic_version": self.logic_version(),
             "unpacked": bool(m and self.shim().is_file()),
             "dll_ready": self.dll_ready(),
             "ready": self.ready(),
@@ -188,12 +207,25 @@ class FSR4Injector:
                 rel = None   # offline with a copy unpacked: only AMD's library is fetched
             if rel is None and not self.mods():
                 raise RuntimeError("FSR4 Injector's latest release has no plugin ZIP to download.")
-            if rel and rel["version"] != self.version():
-                job.update(version=rel["version"], total=rel.get("size") or 0)
-                self._unpack(rel)
+            if rel and (rel["logic_version"] != self.logic_version() or not self.mods()
+                        or (rel["shim"] or {}).get("version") != self.shim_version()):
+                shim_before = self.shim()
+                shim_bytes = _read_bytes(shim_before)
+                job.update(version=rel["version"])
+                if rel["logic_version"] != self.logic_version() or not self.mods():
+                    job.update(total=rel.get("size") or 0)
+                    self._unpack(rel)
+                if rel["shim"]:
+                    if rel["shim"]["version"] != self.shim_version():
+                        job.update(done=0, total=rel["shim"].get("size") or 0)
+                        self._unpack_shim(rel["shim"])
+                else:
+                    with self.lock:
+                        shutil.rmtree(self.shim_dir, ignore_errors=True)
                 m = self.mods()
-                refreshed = m.install.refresh_shim(self.manifest(), str(self.shim())) if m else 0
-                job["refreshed"] = refreshed
+                # games already set up get the new shim only when it is a different file
+                if m and (self.shim() != shim_before or _read_bytes(self.shim()) != shim_bytes):
+                    job["refreshed"] = m.install.refresh_shim(self.manifest(), str(self.shim()))
             job["version"] = self.version()
             m = self.mods()
             if not m:
@@ -210,7 +242,8 @@ class FSR4Injector:
         except Exception as exc:  # shown in the panel
             job.update(state="failed", error=str(exc))
 
-    def _unpack(self, rel: dict) -> None:
+    def _download(self, rel: dict, tmp: Path) -> None:
+        """The release ZIP, checked against GitHub's SHA-256, unpacked into tmp (emptied first)."""
         self.base.mkdir(parents=True, exist_ok=True)
         zip_path = self.base / rel["name"]
         p = subprocess.run(["curl", "-fL", "--retry", "3", "-o", str(zip_path), rel["url"]], env=_env(),
@@ -220,9 +253,36 @@ class FSR4Injector:
                 raise RuntimeError("Download failed: " + p.stderr.decode(errors="replace")[-300:])
             if rel.get("sha256") and _sha256(zip_path) != rel["sha256"]:
                 raise RuntimeError("The download doesn't match GitHub's checksum. Try again.")
-            tmp = self.base / "plugin.partial"
             shutil.rmtree(tmp, ignore_errors=True)
             _extract(zip_path, tmp)
+        finally:
+            zip_path.unlink(missing_ok=True)
+
+    def _unpack_shim(self, rel: dict) -> None:
+        """From a 2.0+ release only its shim and notices are kept (in shim_dir); the copy before stays on failure."""
+        tmp = self.base / "shim.partial"
+        try:
+            self._download(rel, tmp)
+            shim = tmp / "bin" / "amdxc64.dll"
+            if _read_version(tmp) != rel["version"] or not shim.is_file() or _read_bytes(shim)[:2] != b"MZ":
+                raise RuntimeError(f"FSR4 Injector {rel['version']} has no amdxc64.dll this plugin can use. "
+                                   "Your installed copy was kept.")
+            keep = self.base / "shim.new"
+            shutil.rmtree(keep, ignore_errors=True)
+            for name in SHIM_FILES:
+                if (tmp / name).is_file():
+                    (keep / name).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(tmp / name, keep / name)
+            with self.lock:
+                shutil.rmtree(self.shim_dir, ignore_errors=True)
+                keep.rename(self.shim_dir)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def _unpack(self, rel: dict) -> None:
+        tmp = self.base / "plugin.partial"
+        try:
+            self._download(rel, tmp)
             if (not (tmp / "bin" / "amdxc64.dll").is_file() or not (tmp / "plugin.json").is_file()
                     or not all((tmp / f"{m}.py").is_file() for m in MODULES)):
                 shutil.rmtree(tmp, ignore_errors=True)
@@ -233,7 +293,7 @@ class FSR4Injector:
                 tmp.rename(self.plugin_dir)
                 self._mods = None
         finally:
-            zip_path.unlink(missing_ok=True)
+            shutil.rmtree(tmp, ignore_errors=True)
 
     def remove(self) -> dict:
         """Deletes the unpacked release and AMD's library; games have to be turned off first."""
@@ -361,7 +421,8 @@ class FSR4Injector:
                           "target_dir": entry.get("target_dir"), "verdict": verdict, "reason": reason,
                           "watermark": m.install.WATERMARK in applied.split(), "enabled_at": entry.get("enabled_at")})
         return {
-            "ok": True, "unpacked": True, "version": self.version(), "folder": str(self.base),
+            "ok": True, "unpacked": True, "version": self.version(), "logic_version": self.logic_version(),
+            "folder": str(self.base),
             "gpu": {**gpu, "pci": f"1002:{gpu['device']:04x}"} if gpu and "device" in gpu else gpu,
             "amd": {"driver": recipe.get("driver"), "fsr": recipe.get("fsr"), "file_version": recipe.get("file_version"),
                     "size_mb": round(recipe.get("dll_size", 0) / (1 << 20)), "ready": self.dll_ready(),
@@ -380,6 +441,33 @@ class FSR4Injector:
         return [{"appid": str(g["appid"]), "name": g["name"], "ffx_dll": g["ffx_dll"], "anticheat": g["anticheat"],
                  "ffx_by_amd": g.get("ffx_by_amd"), "enabled": g["appid"] in manifest.entries}
                 for g in m.games.scan(steam_root)]
+
+
+def _asset(rel: dict) -> dict | None:
+    """A release's plugin ZIP: {version, tag, name, url, size, sha256}; None for a draft, a pre-release or no ZIP."""
+    tag = rel.get("tag_name") or ""
+    version = tag.removeprefix("v")
+    name = ARCHIVE.format(version=version)
+    asset = next((a for a in rel.get("assets", []) if a.get("name") == name), None)
+    if not asset or rel.get("draft") or rel.get("prerelease"):
+        return None
+    digest = asset.get("digest") or ""
+    return {"version": version, "tag": tag, "name": name, "url": asset["browser_download_url"],
+            "size": asset.get("size"), "sha256": digest[7:].lower() if digest.startswith("sha256:") else None}
+
+
+def _read_bytes(p: Path) -> bytes:
+    try:
+        return p.read_bytes()
+    except OSError:
+        return b""
+
+
+def _read_version(folder: Path) -> str | None:
+    try:
+        return json.loads((folder / "plugin.json").read_text())["version"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def _ffx_by_amd(m, ffx_dir: str):
