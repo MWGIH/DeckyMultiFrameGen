@@ -182,20 +182,90 @@ class FSR4InjectorTests(unittest.TestCase):
         self.assertTrue(run(self.plugin.fsr4_remove())["ok"])
         self.assertFalse(self.fsr4.base.exists())
 
-    def test_fsr4_injector_2_is_not_offered(self):
-        # 2.0 has no Python modules (issue #71): the last 1.x release is offered instead
+    def test_fsr4_injector_2_uses_its_shim_with_1_4_install_steps(self):
+        # 2.0 has no Python modules (issue #71): the install steps come from 1.4.0, the shim from 2.0
         from unittest import mock
         from multifg import fsr4injector, updates
         asset = {"name": "FSR4Injector-1.4.0.zip", "browser_download_url": "https://example.invalid/1.4.0.zip",
                  "size": 10, "digest": "sha256:" + "ab" * 32}
         latest = {"tag_name": "2.0.0", "prerelease": False, "draft": False,
-                  "assets": [{"name": "FSR4Injector-2.0.0.zip", "browser_download_url": "x"}]}
+                  "assets": [{"name": "FSR4Injector-2.0.0.zip", "browser_download_url": "x", "size": 3}]}
         with mock.patch.object(updates, "latest_release", return_value=latest), \
                 mock.patch.object(updates, "release_assets", return_value=[asset]) as assets:
             rel = self.fsr4.latest(refresh=True)
         assets.assert_called_once_with(fsr4injector.REPO, "1.4.0")
-        self.assertEqual(rel["version"], "1.4.0")
-        self.assertEqual(rel["sha256"], "ab" * 32)
+        self.assertEqual((rel["version"], rel["logic_version"]), ("2.0.0", "1.4.0"))
+        self.assertEqual((rel["name"], rel["sha256"]), ("FSR4Injector-1.4.0.zip", "ab" * 32))
+        self.assertEqual((rel["shim"]["version"], rel["shim"]["url"]), ("2.0.0", "x"))
+
+    def test_update_to_2_takes_its_shim_and_refreshes_games(self):
+        import zipfile
+        from unittest import mock
+        unpack_release(self.fsr4)
+        logic = self.fsr4.logic_version()
+        self.assertTrue(run(self.plugin.set_game_backend("2420110", "fsr4injector", ""))["fsr4"]["ok"])
+        zip_src = Path(self.home) / "src.zip"
+        with zipfile.ZipFile(zip_src, "w") as z:
+            z.writestr("FSR4Injector/plugin.json", '{"version": "2.0.0"}')
+            z.writestr("FSR4Injector/bin/amdxc64.dll", "MZ shim 2")
+            z.writestr("FSR4Injector/bin/backend-x86_64", "ELF")
+            z.writestr("FSR4Injector/shim/COPYING.LIB", "LGPL")
+
+        def fake_curl(args, **kw):
+            shutil.copy(zip_src, args[args.index("-o") + 1])
+            return mock.Mock(returncode=0)
+
+        shim = {"version": "2.0.0", "tag": "2.0.0", "name": "FSR4Injector-2.0.0.zip", "url": "x", "sha256": None}
+        rel = {"version": "2.0.0", "logic_version": logic, "shim": shim, "name": "unused.zip", "url": "y"}
+        with mock.patch.object(self.fsr4, "latest", return_value=rel), \
+                mock.patch("multifg.fsr4injector.subprocess.run", side_effect=fake_curl) as curl:
+            self.fsr4.job = {"state": "running"}
+            self.fsr4._run()
+        self.assertEqual(self.fsr4.job["state"], "done", self.fsr4.job)
+        self.assertEqual(curl.call_count, 1)   # only 2.0's ZIP: the install release was already there
+        self.assertEqual((self.fsr4.version(), self.fsr4.logic_version()), ("2.0.0", logic))
+        self.assertEqual(self.fsr4.shim(), self.fsr4.shim_dir / "bin" / "amdxc64.dll")
+        self.assertFalse((self.fsr4.shim_dir / "bin" / "backend-x86_64").exists())
+        self.assertTrue((self.fsr4.shim_dir / "shim" / "COPYING.LIB").is_file())
+        self.assertEqual((self.game_dir / "amdxc64.dll").read_bytes(), b"MZ shim 2")
+        self.assertTrue(self.fsr4.ready())
+        # nothing newer: no download
+        with mock.patch.object(self.fsr4, "latest", return_value=rel), \
+                mock.patch("multifg.fsr4injector.subprocess.run", side_effect=fake_curl) as curl:
+            self.fsr4._run()
+        self.assertEqual(curl.call_count, 0)
+        # a 1.x release again (2.x withdrawn): its own shim, 2.0's removed
+        with mock.patch.object(self.fsr4, "latest",
+                               return_value={"version": logic, "logic_version": logic, "shim": None}):
+            self.fsr4._run()
+        self.assertEqual(self.fsr4.version(), logic)
+        self.assertEqual((self.game_dir / "amdxc64.dll").read_bytes(), b"MZ shim")
+
+    def test_broken_2_0_copy_is_replaced_by_1_4(self):
+        # the plugin before this fix unpacked 2.0 over the working copy: the next update puts the 1.x one back
+        unpack_release(self.fsr4)
+        good = Path(self.home) / "good"
+        shutil.copytree(self.fsr4.plugin_dir, good)
+        logic = self.fsr4.logic_version()
+        shutil.rmtree(self.fsr4.plugin_dir)
+        (self.fsr4.plugin_dir / "bin").mkdir(parents=True)
+        (self.fsr4.plugin_dir / "plugin.json").write_text('{"version": "2.0.0"}')
+        (self.fsr4.plugin_dir / "bin" / "amdxc64.dll").write_bytes(b"MZ shim")
+        self.assertIsNone(self.fsr4.mods())
+        from unittest import mock
+
+        def fake_unpack(rel):
+            shutil.rmtree(self.fsr4.plugin_dir)
+            shutil.copytree(good, self.fsr4.plugin_dir)
+            self.fsr4._mods = None
+
+        rel = {"version": logic, "logic_version": logic, "shim": None, "size": 1}
+        with mock.patch.object(self.fsr4, "latest", return_value=rel), \
+                mock.patch.object(self.fsr4, "_unpack", side_effect=fake_unpack) as unpack:
+            self.fsr4.job = {"state": "running"}
+            self.fsr4._run()
+        unpack.assert_called_once()
+        self.assertIsNotNone(self.fsr4.mods())
 
     def test_release_without_modules_keeps_the_installed_copy(self):
         import zipfile

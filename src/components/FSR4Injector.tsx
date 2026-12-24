@@ -328,7 +328,14 @@ function Fsr4FullPanel({
   );
   return (
     <>
-      {row("v", `FSR4 Injector ${d.version ?? ""}`, `From github.com/Rayekkk/FSR4Injector, in ${d.folder}`)}
+      {row(
+        "v",
+        `FSR4 Injector ${d.version ?? ""}`,
+        `From github.com/Rayekkk/FSR4Injector, in ${d.folder}` +
+          (d.logic_version && d.logic_version !== d.version
+            ? `\nIts amdxc64.dll is from ${d.version}. ${d.version} has no Python code for this plugin to run, so the install steps are those of ${d.logic_version}; what goes into games is the same.`
+            : ""),
+      )}
       {row(
         "g",
         "GPU",

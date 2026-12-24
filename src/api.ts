@@ -458,6 +458,7 @@ export type Fsr4Details = {
   error?: string;
   unpacked?: boolean;
   version?: string | null;
+  logic_version?: string | null; // the release whose install steps are used (1.4.0 from FSR4 Injector 2.0 on)
   folder?: string;
   gpu?:
     | (Fsr4Gpu & { pci?: string; family?: number; rev?: number })
