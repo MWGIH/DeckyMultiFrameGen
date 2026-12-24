@@ -182,6 +182,41 @@ class FSR4InjectorTests(unittest.TestCase):
         self.assertTrue(run(self.plugin.fsr4_remove())["ok"])
         self.assertFalse(self.fsr4.base.exists())
 
+    def test_fsr4_injector_2_is_not_offered(self):
+        # 2.0 has no Python modules (issue #71): the last 1.x release is offered instead
+        from unittest import mock
+        from multifg import fsr4injector, updates
+        asset = {"name": "FSR4Injector-1.4.0.zip", "browser_download_url": "https://example.invalid/1.4.0.zip",
+                 "size": 10, "digest": "sha256:" + "ab" * 32}
+        latest = {"tag_name": "2.0.0", "prerelease": False, "draft": False,
+                  "assets": [{"name": "FSR4Injector-2.0.0.zip", "browser_download_url": "x"}]}
+        with mock.patch.object(updates, "latest_release", return_value=latest), \
+                mock.patch.object(updates, "release_assets", return_value=[asset]) as assets:
+            rel = self.fsr4.latest(refresh=True)
+        assets.assert_called_once_with(fsr4injector.REPO, "1.4.0")
+        self.assertEqual(rel["version"], "1.4.0")
+        self.assertEqual(rel["sha256"], "ab" * 32)
+
+    def test_release_without_modules_keeps_the_installed_copy(self):
+        import zipfile
+        from unittest import mock
+        unpack_release(self.fsr4)
+        zip_src = Path(self.home) / "src.zip"
+        with zipfile.ZipFile(zip_src, "w") as z:
+            z.writestr("plugin.json", '{"version": "2.0.0"}')
+            z.writestr("bin/amdxc64.dll", "MZ")
+            z.writestr("bin/backend-x86_64", "ELF")
+
+        def fake_curl(args, **kw):
+            shutil.copy(zip_src, args[args.index("-o") + 1])
+            return mock.Mock(returncode=0)
+
+        rel = {"version": "2.0.0", "name": "FSR4Injector-2.0.0.zip", "url": "x", "sha256": None}
+        with mock.patch("multifg.fsr4injector.subprocess.run", side_effect=fake_curl):
+            with self.assertRaises(RuntimeError):
+                self.fsr4._unpack(rel)
+        self.assertIsNotNone(self.fsr4.mods())
+
 
 if __name__ == "__main__":
     unittest.main()
