@@ -2,7 +2,7 @@
 // Non-Steam games (whose app id differs per user) are keyed by their .exe, lower case (game_files.exe_key).
 export const GAME_NOTES: Record<string, string> = {
   "silverpalaceclient.exe":
-    "Silver Palace has Anti-Cheat Expert. OptiScaler works with Proxy DLL winmm.dll (the default here), and ANR FG goes in as winmm.dll here too. With dxgi.dll the game stops at \"shader compiling\" with \"Unknown error (dxgi.dll)\", and with version.dll the anti-cheat fails to load. HelixSR Scaler goes in as dxgi.dll, so it probably fails the same way. MAKO works.",
+    "Silver Palace has Anti-Cheat Expert. It hides DLSS and DLSS frame generation on the Deck (only XeSS, TSR and FSR), so ANR FG isn't offered. MAKO works. OptiScaler: dxgi.dll stops the game at \"shader compiling\", version.dll makes the anti-cheat fail; winmm.dll (the default here) has worked for one player but crashed at the title screen for another; OptiScaler.asi starts the game. HelixSR Scaler goes in as dxgi.dll, so it probably fails too.",
   "soulframe.x64.exe":
     "MAKO works here. OptiScaler and HelixSR Scaler load, but Soulframe quits straight away (with every proxy DLL, and without the FSR 4.1 Deck files too), so they aren't offered. Soulframe's launcher also deletes DLLs it doesn't know from the game's folder; with Show all Use options, choosing OptiScaler or HelixSR starts Soulframe without its launcher. FSR 3 is built into the game (DX11 by default).",
   "1091500":

@@ -371,9 +371,13 @@ class NadareTests(unittest.TestCase):
         (self.hsr / "SilverPalaceClient.exe").write_bytes(b"MZ")
         win64 = self.hsr / "SilverPalace" / "Binaries" / "Win64"
         (win64 / "AntiCheatExpert").mkdir(parents=True)
-        (win64 / "SilverPalaceClient-Win64-Shipping.exe").write_bytes(b"MZ")
+        (win64 / "SilverPalaceClient-Win64-Shipping.exe").write_bytes(b"MZ d3d12.dll")
+        (win64 / "sl.dlss_g.dll").write_bytes(b"MZ streamline")
         g = run(main.Plugin().get_game(str(self.FLATPAK_ID)))
         self.assertEqual(g["notes_key"], "silverpalaceclient.exe")
+        # it hides DLSS frame generation on the Deck, which ANR FG needs (Martin, 2026-12-30)
+        self.assertNotIn("anrfg", g["choices"])
+        self.assertNotIn("anrfg+helixsr", g["choices"])
         fgmod = self.home / "fgmod"
         (fgmod / "fsr4-rdna2-valve-411-pre10").mkdir(parents=True)
         (fgmod / "OptiScaler.dll").write_bytes(b"MZ OptiScaler build")
