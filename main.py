@@ -697,7 +697,12 @@ def _anr_on(appid: str, launch: str) -> dict:
             and not (t / leftovers.opti.MARKER_FILENAME).exists() and not (t / "HelixSR-Scaler.files").exists()):
         left = leftovers.sweep(t, Path(HOME) / "fgmod")
         decky.logger.info(f"Leftovers cleaned before ANR FG in {appid}: {left}")
-    r = ANR.install(target)
+    # a game whose anti-cheat refuses dxgi.dll (Silver Palace) gets the proxy name OptiScaler works under there
+    known = None
+    if _is_non_steam(appid):
+        game = _game_record(appid)
+        known = game_files.default_proxy_dll(game["install_path"]) if game and game.get("install_found") else None
+    r = ANR.install(target, known)
     if r.get("ok"):
         SETTINGS.set_game_value(appid, "anr_dir", target)
         r["launch_options"] = _with_overrides(launch or "", f"{r['overrides']} %command%")

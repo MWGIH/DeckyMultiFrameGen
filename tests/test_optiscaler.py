@@ -129,3 +129,20 @@ class LeftoverTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PatchTargetTests(unittest.TestCase):
+    def test_final_fantasy_xiv_goes_next_to_its_game_exe_not_into_boot(self):
+        # boot/ holds the launcher's exes at the same depth as game/ffxiv_dx11.exe
+        home = support.reset_home()
+        steam = home / ".local" / "share" / "Steam"
+        support.add_game(steam, "312060", "FINAL FANTASY XIV Online Free Trial", "FINAL FANTASY XIV Online")
+        root = steam / "steamapps" / "common" / "FINAL FANTASY XIV Online"
+        for rel in ("boot/ffxivboot.exe", "boot/ffxivboot64.exe", "boot/ffxivlauncher64.exe",
+                    "boot/ffxivupdater64.exe", "boot/ffxivconfig64.exe", "boot/ffxivsysinfo64.exe",
+                    "game/ffxiv_dx11.exe"):
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_bytes(b"MZ")
+        self.assertEqual(main._anr_target("312060"), str(root / "game"))
+        target, exe = main.OPTISCALER._guess_patch_target(main.OPTISCALER._game_record("312060"))
+        self.assertEqual(exe, root / "game" / "ffxiv_dx11.exe")
