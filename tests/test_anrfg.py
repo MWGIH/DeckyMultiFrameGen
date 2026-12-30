@@ -122,6 +122,35 @@ class ANRFGTests(unittest.TestCase):
         r = run(self.plugin.set_game_backend("3000000030", "none", r["launch_options"]))
         self.assertFalse((win64 / "winmm.dll").exists())
 
+    def test_fakenvapi_goes_in_with_it_and_out_again(self):
+        """ANR's package has no fakenvapi; without it Silver Palace hides DLSS frame generation (2026-12-30)"""
+        unpack_release(self.anr)
+        fgmod = self.home / "fgmod"
+        fgmod.mkdir()
+        (fgmod / "fakenvapi.dll").write_bytes(b"MZ fakenvapi")
+        (fgmod / "fakenvapi.ini").write_text("[fakenvapi]\n")
+        r = run(self.plugin.set_game_backend("3000", "anrfg", ""))
+        self.assertTrue(r["anr"]["ok"], r)
+        self.assertTrue((self.exe_dir / "fakenvapi.dll").is_file())
+        options = r["launch_options"]
+        run(self.plugin.set_game_backend("3000", "anrfg", options))
+        self.assertTrue((self.exe_dir / "fakenvapi.dll").is_file())
+        run(self.plugin.set_game_backend("3000", "none", options))
+        self.assertFalse((self.exe_dir / "fakenvapi.dll").exists())
+        self.assertFalse((self.exe_dir / "fakenvapi.ini").exists())
+
+    def test_a_games_own_fakenvapi_is_left_alone(self):
+        unpack_release(self.anr)
+        fgmod = self.home / "fgmod"
+        fgmod.mkdir()
+        (fgmod / "fakenvapi.dll").write_bytes(b"MZ fakenvapi")
+        (fgmod / "fakenvapi.ini").write_text("[fakenvapi]\n")
+        (self.exe_dir / "fakenvapi.dll").write_bytes(b"MZ the game's own")
+        r = run(self.plugin.set_game_backend("3000", "anrfg", ""))
+        self.assertEqual((self.exe_dir / "fakenvapi.dll").read_bytes(), b"MZ the game's own")
+        run(self.plugin.set_game_backend("3000", "none", r["launch_options"]))
+        self.assertEqual((self.exe_dir / "fakenvapi.dll").read_bytes(), b"MZ the game's own")
+
     def test_model_size(self):
         unpack_release(self.anr)
         self.assertFalse(run(self.plugin.anr_model_size("3000", "small"))["ok"])   # not in the game yet

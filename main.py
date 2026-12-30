@@ -377,6 +377,7 @@ async def _clear_game(appid: str, folder: str, keep: str, launch: str) -> dict:
         await asyncio.to_thread(helix_opti.uninstall, anr_dir)
         removed.append("HelixSR (in ANR FG)")
     if "anrfg" not in keeps and ANR.installed_in(anr_dir):
+        ANR.remove_fakenvapi(anr_dir)
         r = await asyncio.to_thread(ANR.uninstall, anr_dir)
         if not r.get("ok"):
             return {"ok": False, "error": f"Couldn't remove ANR FG: {r.get('error')}"}
@@ -704,6 +705,7 @@ def _anr_on(appid: str, launch: str) -> dict:
         known = game_files.default_proxy_dll(game["install_path"]) if game and game.get("install_found") else None
     r = ANR.install(target, known)
     if r.get("ok"):
+        ANR.add_fakenvapi(target, Path(HOME) / "fgmod")
         SETTINGS.set_game_value(appid, "anr_dir", target)
         r["launch_options"] = _with_overrides(launch or "", f"{r['overrides']} %command%")
     return r
@@ -716,6 +718,7 @@ def _anr_refresh_games() -> int:
         try:
             if ANR.install(SETTINGS.game_value(appid, "anr_dir")).get("ok"):
                 done += 1
+                ANR.add_fakenvapi(SETTINGS.game_value(appid, "anr_dir"), Path(HOME) / "fgmod")
                 # its install.sh put its own OptiScaler.ini back: HLX FSR 4 goes into it again
                 if SETTINGS.game_choice(appid) == backends.ANRFG_HELIXSR:
                     _add_helix_to_anr(appid)
@@ -1445,6 +1448,7 @@ class Plugin:
             target = SETTINGS.game_value(appid, "anr_dir")
             if target:
                 await asyncio.to_thread(helix_opti.uninstall, target)
+            ANR.remove_fakenvapi(target)
             r = await asyncio.to_thread(ANR.uninstall, target) if target else {"ok": True, "was_on": False}
             if r.get("ok"):
                 SETTINGS.clear_game_value(appid, "anr_dir")

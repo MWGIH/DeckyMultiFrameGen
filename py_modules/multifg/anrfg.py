@@ -206,6 +206,40 @@ class ANRFG:
             ok, msg = self._script("uninstall.sh", target)
         return {"ok": True, "was_on": True} if ok else {"ok": False, "error": msg or "ANR FG's uninstaller failed."}
 
+    # fakenvapi (from Decky Framegen's bundle in ~/fgmod, as our own OptiScaler gets it): ANR's package has none, and
+    # without it a game that checks for an RTX 40 card (Silver Palace) hides DLSS frame generation, which ANR FG needs.
+    # OptiScaler loads fakenvapi.dll from the game's folder by itself. A marker in OptiScaler/ says we put it there.
+    FAKENVAPI = ("fakenvapi.dll", "fakenvapi.ini")
+    FAKENVAPI_MARKER = Path("OptiScaler") / "multifg-fakenvapi"
+
+    @classmethod
+    def add_fakenvapi(cls, target: str, fgmod: Path) -> bool:
+        """fakenvapi next to ANR's OptiScaler, unless the game already has one of its own. True when it's there."""
+        t = Path(target)
+        if (t / cls.FAKENVAPI_MARKER).exists():
+            ok = True
+        elif any((t / f).exists() for f in cls.FAKENVAPI):
+            return False
+        else:
+            ok = False
+        if not all((fgmod / f).is_file() for f in cls.FAKENVAPI):
+            return ok
+        try:
+            for f in cls.FAKENVAPI:
+                shutil.copyfile(fgmod / f, t / f)
+            (t / cls.FAKENVAPI_MARKER).write_text("fakenvapi.dll and fakenvapi.ini were put in by MultiFrameGen\n")
+            return True
+        except OSError:
+            return ok
+
+    @classmethod
+    def remove_fakenvapi(cls, target: str | None) -> None:
+        if not target or not (Path(target) / cls.FAKENVAPI_MARKER).exists():
+            return
+        for f in (*cls.FAKENVAPI, "fakenvapi.log"):
+            (Path(target) / f).unlink(missing_ok=True)
+        (Path(target) / cls.FAKENVAPI_MARKER).unlink(missing_ok=True)
+
     @staticmethod
     def model_size(target: str) -> str | None:
         return _ini_value(Path(target) / CONFIG, "model_size")
