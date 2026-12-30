@@ -375,9 +375,8 @@ class NadareTests(unittest.TestCase):
         (win64 / "sl.dlss_g.dll").write_bytes(b"MZ streamline")
         g = run(main.Plugin().get_game(str(self.FLATPAK_ID)))
         self.assertEqual(g["notes_key"], "silverpalaceclient.exe")
-        # it hides DLSS frame generation on the Deck, which ANR FG needs (Martin, 2026-12-30)
-        self.assertNotIn("anrfg", g["choices"])
-        self.assertNotIn("anrfg+helixsr", g["choices"])
+        # ANR FG's own FG doesn't run (no DLSS FG on the Deck), but it unlocks the game's XeSS/FSR FG (Martin, 2026-12-30)
+        self.assertIn("anrfg", g["choices"])
         fgmod = self.home / "fgmod"
         (fgmod / "fsr4-rdna2-valve-411-pre10").mkdir(parents=True)
         (fgmod / "OptiScaler.dll").write_bytes(b"MZ OptiScaler build")
