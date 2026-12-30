@@ -176,20 +176,22 @@ class ANRFG:
         """The WINEDLLOVERRIDES=... Proton needs to load ANR's OptiScaler under its proxy name."""
         return f'WINEDLLOVERRIDES="{self.proxy(target).removesuffix(".dll")}=n,b"'
 
-    def _script(self, name: str, target: str) -> tuple[bool, str]:
-        p = subprocess.run(["sh", str(self.package / name), target], env=_env(), capture_output=True, text=True,
+    def _script(self, name: str, target: str, *args: str) -> tuple[bool, str]:
+        p = subprocess.run(["sh", str(self.package / name), target, *args], env=_env(), capture_output=True, text=True,
                            timeout=180, stdin=subprocess.DEVNULL)
         out = (p.stdout + p.stderr).strip()
         return p.returncode == 0, out.splitlines()[-1] if out else ""
 
-    def install(self, target: str) -> dict:
-        """ANR FG with Apex's OptiScaler into the game's .exe folder (its own install.sh)."""
+    def install(self, target: str, proxy: str | None = None) -> dict:
+        """ANR FG with Apex's OptiScaler into the game's .exe folder (its own install.sh). proxy: the name OptiScaler
+        loads as (dxgi.dll, winmm.dll or version.dll) for a first install; install.sh keeps an earlier install's name,
+        and picks dxgi.dll (winmm.dll in a Vulkan-only game) without one."""
         if not self.ready():
             return {"ok": False, "error": "Install ANR FG under Backends first."}
         if not Path(target).is_dir():
             return {"ok": False, "error": f"The game's folder isn't there: {target}"}
         with self.lock:
-            ok, msg = self._script("install.sh", target)
+            ok, msg = self._script("install.sh", target, *([proxy] if proxy else []))
         if not ok:
             return {"ok": False, "error": msg or "ANR FG's installer failed."}
         return {"ok": True, "target_dir": target, "proxy": self.proxy(target), "overrides": self.overrides(target)}

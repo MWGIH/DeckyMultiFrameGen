@@ -12,20 +12,22 @@ from multifg.anrfg import ANRFG
 # dxgi.dll, its record and ANR FG's nr_fg.ini under OptiScaler/), and how they take it out again
 INSTALL = r'''#!/bin/sh
 set -eu
-here=$(cd "$(dirname "$0")" && pwd); game=$1
+here=$(cd "$(dirname "$0")" && pwd); game=$1; proxy=${2:-dxgi.dll}
 opti="$game/OptiScaler"
 mkdir -p "$opti/custom/Apex Neural Rendering FG/dlssg"
-[ -e "$opti/nr_fg_install.json" ] || printf '{"originals": {}, "proxy": "dxgi.dll"}\n' > "$opti/nr_fg_install.json"
+[ -e "$opti/nr_fg_install.json" ] || printf '{"originals": {}, "proxy": "%s"}\n' "$proxy" > "$opti/nr_fg_install.json"
+proxy=$(sed -n 's/.*"proxy": "\([^"]*\)".*/\1/p' "$opti/nr_fg_install.json")
 cfg="$opti/custom/Apex Neural Rendering FG/dlssg/nr_fg.ini"
 [ -e "$cfg" ] || cp "$here/game/OptiScaler/custom/Apex Neural Rendering FG/dlssg/nr_fg.ini" "$cfg"
-cp "$here/game/dxgi.dll" "$game/dxgi.dll"; cp "$here/game/OptiScaler.ini" "$game/OptiScaler.ini"
+cp "$here/game/dxgi.dll" "$game/$proxy"; cp "$here/game/OptiScaler.ini" "$game/OptiScaler.ini"
 echo "ANR FG installed in $game"
 '''
 UNINSTALL = r'''#!/bin/sh
 set -eu
 game=$1
 [ -e "$game/OptiScaler/nr_fg_install.json" ] || { echo "no install of ours in $game"; exit 1; }
-rm -f "$game/dxgi.dll" "$game/OptiScaler.ini"; rm -rf "$game/OptiScaler"
+proxy=$(sed -n 's/.*"proxy": "\([^"]*\)".*/\1/p' "$game/OptiScaler/nr_fg_install.json")
+rm -f "$game/$proxy" "$game/OptiScaler.ini"; rm -rf "$game/OptiScaler"
 echo "ANR FG uninstalled from $game"
 '''
 
@@ -98,6 +100,27 @@ class ANRFGTests(unittest.TestCase):
         self.assertEqual(run(self.plugin.anr_games()), [])
         self.assertTrue(run(self.plugin.anr_remove())["ok"])
         self.assertFalse(self.backend()["installed"])
+
+    def test_silver_palace_gets_it_as_winmm(self):
+        """Silver Palace's anti-cheat refuses dxgi.dll (user report 2026-12-17/30): ANR FG goes in as winmm.dll"""
+        unpack_release(self.anr)
+        steam = self.home / ".local" / "share" / "Steam"
+        game = self.home / "Games" / "SilverPalace"
+        win64 = game / "SilverPalace" / "Binaries" / "Win64"
+        (win64 / "AntiCheatExpert").mkdir(parents=True)
+        (game / "SilverPalaceClient.exe").write_bytes(b"MZ")
+        (win64 / "SilverPalaceClient-Win64-Shipping.exe").write_bytes(b"MZ d3d12.dll")
+        (win64 / "sl.dlss_g.dll").write_bytes(b"MZ streamline")
+        from test_shortcuts import signed, write_shortcuts
+        write_shortcuts(steam, [{"appid": signed(3000000030), "AppName": "Silver Palace",
+                                 "Exe": f'"{game / "SilverPalaceClient.exe"}"', "StartDir": f'"{game}"'}])
+        r = run(self.plugin.set_game_backend("3000000030", "anrfg", ""))
+        self.assertTrue(r["anr"]["ok"], r)
+        self.assertTrue((win64 / "winmm.dll").is_file(), list(game.rglob("*.dll")))
+        self.assertFalse((win64 / "dxgi.dll").exists())
+        self.assertIn('WINEDLLOVERRIDES="winmm=n,b"', r["launch_options"])
+        r = run(self.plugin.set_game_backend("3000000030", "none", r["launch_options"]))
+        self.assertFalse((win64 / "winmm.dll").exists())
 
     def test_model_size(self):
         unpack_release(self.anr)
