@@ -634,7 +634,7 @@ def _anr_on(appid: str, launch: str) -> dict:
     # ANR's installer refuses while another OptiScaler folder is in the game (seen in Hogwarts Legacy after HelixSR
     # Scaler): one left behind once nothing else is patched in is swept first
     t = Path(target)
-    if ((t / leftovers.OPTI_FOLDER).is_dir() and not (t / leftovers.OPTI_FOLDER / leftovers.ANR_RECORD).exists()
+    if ((t / leftovers.OPTI_FOLDER).is_dir() and not leftovers.anr_owned(t / leftovers.OPTI_FOLDER)
             and not (t / leftovers.opti.MARKER_FILENAME).exists() and not (t / "HelixSR-Scaler.files").exists()):
         left = leftovers.sweep(t, Path(HOME) / "fgmod")
         decky.logger.info(f"Leftovers cleaned before ANR FG in {appid}: {left}")

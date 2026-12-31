@@ -47,7 +47,7 @@ class GameFilesTests(unittest.TestCase):
         self.assertIn("DLSS frame generation", g["upscalers"])
 
     def test_anr_fgs_own_dlssg_doesnt_count(self):
-        own = self.exe / "OptiScaler" / "custom" / "Apex Neural Rendering FG" / "dlssg"
+        own = self.exe / "OptiScaler" / "custom" / "Apex Neural Rendering" / "dlssg"
         own.mkdir(parents=True)
         (own / "nvngx_dlssg.dll").write_bytes(b"")
         self.assertNotIn("anrfg", self.choices()["choices"])

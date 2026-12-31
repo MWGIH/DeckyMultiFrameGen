@@ -57,9 +57,9 @@ class SweepTests(unittest.TestCase):
 
     def test_anr_optiscaler_folder_stays(self):
         (self.d / "OptiScaler").mkdir()
-        (self.d / "OptiScaler" / "nr_fg_install.json").write_text("{}")
+        (self.d / "OptiScaler" / "anr_optiscaler_install.json").write_text("{}")
         self.assertEqual(leftovers.sweep(self.d, self.fgmod), [])
-        self.assertTrue((self.d / "OptiScaler" / "nr_fg_install.json").is_file())
+        self.assertTrue((self.d / "OptiScaler" / "anr_optiscaler_install.json").is_file())
 
 
 if __name__ == "__main__":
