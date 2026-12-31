@@ -10,25 +10,33 @@ from multifg.anrfg import ANRFG
 
 # Stand-ins for the release's install.sh / uninstall.sh: what they leave in a game folder (Apex's OptiScaler as
 # dxgi.dll, its record and ANR FG's nr_fg.ini under OptiScaler/), and how they take it out again
+# Stand-ins for the release's install.sh / uninstall.sh (ANR 0.2's names): what they leave in a game folder (Apex's
+# OptiScaler as dxgi.dll, its record and nr_fg.ini under OptiScaler/), and how they take it out again
 INSTALL = r'''#!/bin/sh
 set -eu
 here=$(cd "$(dirname "$0")" && pwd); game=$1; proxy=${2:-dxgi.dll}
-opti="$game/OptiScaler"
-mkdir -p "$opti/custom/Apex Neural Rendering FG/dlssg"
-[ -e "$opti/nr_fg_install.json" ] || printf '{"originals": {}, "proxy": "%s"}\n' "$proxy" > "$opti/nr_fg_install.json"
-proxy=$(sed -n 's/.*"proxy": "\([^"]*\)".*/\1/p' "$opti/nr_fg_install.json")
-cfg="$opti/custom/Apex Neural Rendering FG/dlssg/nr_fg.ini"
-[ -e "$cfg" ] || cp "$here/game/OptiScaler/custom/Apex Neural Rendering FG/dlssg/nr_fg.ini" "$cfg"
+opti="$game/OptiScaler"; record="$opti/anr_optiscaler_install.json"
+if [ -e "$opti" ] && [ ! -e "$record" ] && [ ! -e "$opti/nr_fg_install.json" ]; then echo "not ours"; exit 1; fi
+mkdir -p "$opti/anr_optiscaler_backup"
+if [ ! -e "$record" ]; then
+    [ -e "$game/$proxy" ] && cp "$game/$proxy" "$opti/anr_optiscaler_backup/$proxy"
+    printf '{"originals": {}, "proxy": "%s"}\n' "$proxy" > "$record"
+fi
+proxy=$(sed -n 's/.*"proxy": "\([^"]*\)".*/\1/p' "$record")
+cfg="$opti/custom/Apex Neural Rendering/dlssg/nr_fg.ini"; mkdir -p "$(dirname "$cfg")"
+[ -e "$cfg" ] || cp "$here/game/OptiScaler/custom/Apex Neural Rendering/dlssg/nr_fg.ini" "$cfg"
 cp "$here/game/dxgi.dll" "$game/$proxy"; cp "$here/game/OptiScaler.ini" "$game/OptiScaler.ini"
-echo "ANR FG installed in $game"
+echo "ANR installed in $game"
 '''
 UNINSTALL = r'''#!/bin/sh
 set -eu
 game=$1
-[ -e "$game/OptiScaler/nr_fg_install.json" ] || { echo "no install of ours in $game"; exit 1; }
-proxy=$(sed -n 's/.*"proxy": "\([^"]*\)".*/\1/p' "$game/OptiScaler/nr_fg_install.json")
-rm -f "$game/$proxy" "$game/OptiScaler.ini"; rm -rf "$game/OptiScaler"
-echo "ANR FG uninstalled from $game"
+[ -e "$game/OptiScaler/anr_optiscaler_install.json" ] || { echo "no install of ours in $game"; exit 1; }
+proxy=$(sed -n 's/.*"proxy": "\([^"]*\)".*/\1/p' "$game/OptiScaler/anr_optiscaler_install.json")
+rm -f "$game/$proxy" "$game/OptiScaler.ini"
+[ -e "$game/OptiScaler/anr_optiscaler_backup/$proxy" ] && cp "$game/OptiScaler/anr_optiscaler_backup/$proxy" "$game/$proxy"
+rm -rf "$game/OptiScaler"
+echo "ANR uninstalled from $game"
 '''
 
 
@@ -36,16 +44,17 @@ def run(coro):
     return asyncio.run(coro)
 
 
-def unpack_release(anr: ANRFG, version: str = "V.B14") -> None:
+def unpack_release(anr: ANRFG, version: str = "0.2.1") -> None:
     pkg = anr.package
-    cfg = pkg / "game" / "OptiScaler" / "custom" / "Apex Neural Rendering FG" / "dlssg"
+    cfg = pkg / "game" / "OptiScaler" / "custom" / "Apex Neural Rendering" / "dlssg"
     cfg.mkdir(parents=True)
     (cfg / "nr_fg.ini").write_text("; ANR FG\nbuild = user\npath = auto\nmodel_size = large\nmax_generated = 5\n")
     (pkg / "game" / "dxgi.dll").write_bytes(b"MZ OptiScaler (Apex)")
     (pkg / "game" / "OptiScaler.ini").write_text("[FrameGen]\nFGInput=nvngxfg\n")
     (pkg / "install.sh").write_text(INSTALL)
     (pkg / "uninstall.sh").write_text(UNINSTALL)
-    (pkg / "nr_fg_package.json").write_text(json.dumps({"product": "ANR FG Beta", "version": version, "kind": "full"}))
+    (pkg / "anr_package.json").write_text(json.dumps({"product": "ANR", "version": version,
+                                                       "kind": "optiscaler-full"}))
 
 
 class ANRFGTests(unittest.TestCase):
@@ -75,7 +84,7 @@ class ANRFGTests(unittest.TestCase):
         unpack_release(self.anr)
         b = self.backend()
         self.assertTrue(b["installed"])
-        self.assertEqual(b["version"], "V.B14")
+        self.assertEqual(b["version"], "0.2.1")
         r = run(self.plugin.set_game_backend("3000", "anrfg", "-dx12"))
         self.assertTrue(r["anr"]["ok"], r)
         self.assertEqual(r["launch_options"], 'WINEDLLOVERRIDES="dxgi=n,b" %command% -dx12')
@@ -230,6 +239,40 @@ class ANRFGTests(unittest.TestCase):
         run(self.plugin.set_game_backend("3000", "none", ""))
         hidden = {h["choice"]: h["reason"] for h in run(self.plugin.get_game("3000"))["hidden"]}
         self.assertEqual(hidden.get("anrfg+helixsr"), "needs HelixSR 3.3 or newer")
+
+    def test_install_from_before_0_2_moves_to_0_2s_names(self):
+        # a game ANR FG V.B20 went into: its record, the game's own dxgi.dll backed up, its nr_fg.ini
+        opti = self.exe_dir / "OptiScaler"
+        (opti / "nr_fg_backup").mkdir(parents=True)
+        (opti / "nr_fg_backup" / "dxgi.dll").write_bytes(b"MZ the game's own")
+        (opti / "nr_fg_install.json").write_text('{"originals": {"dxgi.dll": "x"}, "proxy": "dxgi.dll"}\n')
+        old = opti / "custom" / "Apex Neural Rendering FG" / "dlssg"
+        old.mkdir(parents=True)
+        (old / "nr_fg.ini").write_text("model_size = small\n")
+        (self.exe_dir / "dxgi.dll").write_bytes(b"MZ OptiScaler (Apex, old)")
+        self.assertTrue(self.anr.installed_in(str(self.exe_dir)))
+        unpack_release(self.anr)
+        self.assertTrue(self.anr.install(str(self.exe_dir))["ok"])
+        self.assertEqual(self.anr.model_size(str(self.exe_dir)), "small")
+        self.assertFalse((opti / "nr_fg_install.json").exists())
+        self.assertFalse((opti / "custom" / "Apex Neural Rendering FG").exists())
+        self.assertEqual((opti / "anr_optiscaler_backup" / "dxgi.dll").read_bytes(), b"MZ the game's own")
+        self.assertTrue(self.anr.uninstall(str(self.exe_dir))["ok"])
+        self.assertEqual((self.exe_dir / "dxgi.dll").read_bytes(), b"MZ the game's own")
+
+    def test_latest_0_2_release(self):
+        rel = {"tag_name": "v0.2.1", "assets": [
+            {"name": "anr-0.2.1-standalone.zip", "browser_download_url": "https://example/standalone.zip"},
+            {"name": "anr-0.2.1-optiscaler-full.zip", "browser_download_url": "https://example/full.zip",
+             "size": 10, "digest": "sha256:" + "b" * 64}]}
+        from unittest import mock
+        with mock.patch.object(main.updates, "latest_release", return_value=rel):
+            r = self.anr.latest(refresh=True)
+        self.assertEqual((r["version"], r["url"], r["sha256"]), ("0.2.1", "https://example/full.zip", "b" * 64))
+        with mock.patch.object(main.updates, "latest_release", return_value={"tag_name": "v0.2.2", "assets": []}):
+            r = self.anr.latest(refresh=True)
+        self.assertEqual(r["url"], "https://github.com/apex-compute/ANR/releases/download/v0.2.2/"
+                                   "anr-0.2.2-optiscaler-full.zip")
 
     def test_latest_from_release_pages(self):
         rel = {"tag_name": "FG-V.B15", "assets": [

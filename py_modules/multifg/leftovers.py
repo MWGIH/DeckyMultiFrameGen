@@ -24,7 +24,13 @@ OPTI_DIRS = ("D3D12_Optiscaler",)
 # OptiScaler 0.9+'s folder (HelixSR Scaler's and ANR FG's builds use it too): ANR FG's own (with its install record)
 # is never swept, and its installer refuses to run while another one is there
 OPTI_FOLDER = "OptiScaler"
-ANR_RECORD = "nr_fg_install.json"
+ANR_RECORD = "anr_optiscaler_install.json"
+ANR_RECORDS = ("anr_optiscaler_install.json", "nr_fg_install.json")   # ANR 0.2+, ANR FG before 0.2
+
+
+def anr_owned(opti_dir: Path) -> bool:
+    """The OptiScaler folder is ANR's (its install record is in it)."""
+    return any((opti_dir / r).exists() for r in ANR_RECORDS)
 PROXIES = (*opti.PROXY_DLL_BACKUPS, "d3d12.dll", "nvngx.dll", "OptiScaler.dll")
 
 
@@ -41,7 +47,7 @@ def opti_was_here(directory: Path) -> bool:
     d = Path(directory)
     if any((d / name).is_file() for name in OPTI_OWN_FILES) or any((d / name).is_dir() for name in OPTI_DIRS):
         return True
-    if (d / OPTI_FOLDER).is_dir() and not (d / OPTI_FOLDER / ANR_RECORD).exists():
+    if (d / OPTI_FOLDER).is_dir() and not anr_owned(d / OPTI_FOLDER):
         return True
     if any((d / name).is_file() and _contains(d / name, b"OptiScaler") for name in PROXIES):
         return True
@@ -104,7 +110,7 @@ def _sweep_opti(d: Path, fgmod: Path | None) -> list[str]:
         if (d / name).is_dir():
             shutil.rmtree(d / name, ignore_errors=True)
             done.append(f"{name} removed")
-    if (d / OPTI_FOLDER).is_dir() and not (d / OPTI_FOLDER / ANR_RECORD).exists():
+    if (d / OPTI_FOLDER).is_dir() and not anr_owned(d / OPTI_FOLDER):
         shutil.rmtree(d / OPTI_FOLDER, ignore_errors=True)
         done.append(f"{OPTI_FOLDER} folder removed")
     return done

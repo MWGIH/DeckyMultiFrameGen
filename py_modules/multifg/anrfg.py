@@ -21,11 +21,19 @@ from . import updates
 from .helixsr import _extract
 
 REPO = "apex-compute/ANR"
-# tags FG-V.B14 -> files anr-fg-V.B14-full.zip
-TAG_PREFIX = "FG-"
-ARCHIVE = "anr-fg-{version}-full.zip"
-RECORD = Path("OptiScaler") / "nr_fg_install.json"
-CONFIG = Path("OptiScaler") / "custom" / "Apex Neural Rendering FG" / "dlssg" / "nr_fg.ini"
+# ANR 0.2+ (SR + RR + FG): tags v0.2.1 -> anr-0.2.1-optiscaler-full.zip. Before (FG only): FG-V.B20 ->
+# anr-fg-V.B20-full.zip, with its own record, backup and custom folder names (OLD_*), moved over on the next install.
+TAG_PREFIX = "v"
+ARCHIVE = "anr-{version}-optiscaler-full.zip"
+OLD_TAG_PREFIX = "FG-"
+OLD_ARCHIVE = "anr-fg-{version}-full.zip"
+RECORD = Path("OptiScaler") / "anr_optiscaler_install.json"
+BACKUP = Path("OptiScaler") / "anr_optiscaler_backup"
+CONFIG = Path("OptiScaler") / "custom" / "Apex Neural Rendering" / "dlssg" / "nr_fg.ini"
+OLD_RECORD = Path("OptiScaler") / "nr_fg_install.json"
+OLD_BACKUP = Path("OptiScaler") / "nr_fg_backup"
+OLD_CUSTOM = Path("OptiScaler") / "custom" / "Apex Neural Rendering FG"
+PACKAGE_INFO = ("anr_package.json", "nr_fg_package.json")
 MODEL_SIZES = ("auto", "large", "small")
 
 
@@ -40,18 +48,20 @@ class ANRFG:
     # --- the upstream copy ---------------------------------------------------------------------------------------
 
     def info(self) -> dict | None:
-        try:
-            return json.loads((self.package / "nr_fg_package.json").read_text())
-        except (OSError, ValueError):
-            return None
+        for name in PACKAGE_INFO:
+            try:
+                return json.loads((self.package / name).read_text())
+            except (OSError, ValueError):
+                continue
+        return None
 
     def version(self) -> str | None:
         info = self.info()
         return (info or {}).get("version") if self.ready() else None
 
     def ready(self) -> bool:
-        return all((self.package / f).is_file() for f in ("install.sh", "uninstall.sh", "game/dxgi.dll",
-                                                            "nr_fg_package.json"))
+        return all((self.package / f).is_file() for f in ("install.sh", "uninstall.sh", "game/dxgi.dll")) and \
+            any((self.package / f).is_file() for f in PACKAGE_INFO)
 
     # --- releases ------------------------------------------------------------------------------------------------
 
@@ -61,15 +71,18 @@ class ANRFG:
             return self._latest[1]
         rel = updates.latest_release(REPO)
         tag = rel.get("tag_name") or ""
-        version = tag.removeprefix(TAG_PREFIX)
-        name = ARCHIVE.format(version=version)
+        if tag.startswith(OLD_TAG_PREFIX):
+            version, name = tag.removeprefix(OLD_TAG_PREFIX), OLD_ARCHIVE.format(version=tag.removeprefix(OLD_TAG_PREFIX))
+        else:
+            version = tag.removeprefix(TAG_PREFIX)
+            name = ARCHIVE.format(version=version)
         asset = next((a for a in rel.get("assets", []) if a.get("name") == name), None)
         out = None
         if asset and not rel.get("draft"):
             digest = asset.get("digest") or ""
             out = {"version": version, "tag": tag, "name": name, "url": asset["browser_download_url"],
                    "size": asset.get("size"), "sha256": digest[7:].lower() if digest.startswith("sha256:") else None}
-        elif tag.startswith(TAG_PREFIX):
+        elif re.fullmatch(r"(v\d+(\.\d+)*|FG-V\.B\d+)", tag):
             # the file list couldn't be read: the name follows the tag
             out = {"version": version, "tag": tag, "name": name, "size": None, "sha256": None,
                    "url": f"https://github.com/{REPO}/releases/download/{tag}/{name}"}
@@ -163,14 +176,34 @@ class ANRFG:
 
     @staticmethod
     def installed_in(target: str | None) -> bool:
-        return bool(target) and (Path(target) / RECORD).is_file()
+        return bool(target) and any((Path(target) / r).is_file() for r in (RECORD, OLD_RECORD))
 
     @staticmethod
     def proxy(target: str) -> str:
-        try:
-            return json.loads((Path(target) / RECORD).read_text()).get("proxy") or "dxgi.dll"
-        except (OSError, ValueError, AttributeError):
-            return "dxgi.dll"
+        for rec in (RECORD, OLD_RECORD):
+            try:
+                return json.loads((Path(target) / rec).read_text()).get("proxy") or "dxgi.dll"
+            except (OSError, ValueError, AttributeError):
+                continue
+        return "dxgi.dll"
+
+    @staticmethod
+    def _migrate(target: str) -> None:
+        """An install from ANR FG before 0.2 into 0.2's names, so 0.2's install.sh/uninstall.sh see the game's real
+        originals (not the old ANR dxgi.dll) and its nr_fg.ini is kept. The record format is the same."""
+        t = Path(target)
+        if not (t / OLD_RECORD).is_file() or (t / RECORD).is_file():
+            return
+        if (t / OLD_BACKUP).is_dir() and not (t / BACKUP).exists():
+            shutil.copytree(t / OLD_BACKUP, t / BACKUP)
+        old_ini = t / OLD_CUSTOM / "dlssg" / "nr_fg.ini"
+        if old_ini.is_file() and not (t / CONFIG).exists():
+            (t / CONFIG).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(old_ini, t / CONFIG)
+        shutil.copy2(t / OLD_RECORD, t / RECORD)
+        (t / OLD_RECORD).unlink()
+        shutil.rmtree(t / OLD_BACKUP, ignore_errors=True)
+        shutil.rmtree(t / OLD_CUSTOM, ignore_errors=True)
 
     def overrides(self, target: str) -> str:
         """The WINEDLLOVERRIDES=... Proton needs to load ANR's OptiScaler under its proxy name."""
@@ -191,6 +224,8 @@ class ANRFG:
         if not Path(target).is_dir():
             return {"ok": False, "error": f"The game's folder isn't there: {target}"}
         with self.lock:
+            if (self.info() or {}).get("kind") == "optiscaler-full":
+                self._migrate(target)
             ok, msg = self._script("install.sh", target, *([proxy] if proxy else []))
         if not ok:
             return {"ok": False, "error": msg or "ANR FG's installer failed."}
@@ -203,6 +238,8 @@ class ANRFG:
         if not self.ready():
             return {"ok": False, "error": "ANR FG's package is gone: install it under Backends to take it out."}
         with self.lock:
+            if (self.info() or {}).get("kind") == "optiscaler-full":
+                self._migrate(target)
             ok, msg = self._script("uninstall.sh", target)
         return {"ok": True, "was_on": True} if ok else {"ok": False, "error": msg or "ANR FG's uninstaller failed."}
 
@@ -254,7 +291,7 @@ class ANRFG:
     def newest_log(target: str) -> str | None:
         folder = Path(target) / CONFIG.parent
         try:
-            logs = sorted(folder.glob("nr_fg-*.log"), key=lambda p: p.stat().st_mtime)
+            logs = sorted([*folder.glob("nr_fg-*.log"), *(Path(target) / OLD_CUSTOM / "dlssg").glob("nr_fg-*.log")], key=lambda p: p.stat().st_mtime)
         except OSError:
             return None
         return str(logs[-1]) if logs else None
