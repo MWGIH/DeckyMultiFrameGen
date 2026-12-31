@@ -17,6 +17,7 @@ from multifg.helixsr import OPTI_RELEASE, HelixSR
 from multifg.opti_job import OptiInstallJob
 from multifg import fsr4lite, fsr4overrides, ingame_fg, mako_scope, opti095, telemetry
 from multifg.fps import FpsMonitor, Store as FpsStore
+from multifg.reshade import RELEASE as RESHADE_RELEASE, ReShade, ReShadeError, find_anticheat
 from multifg.optiscaler import FSR4_VARIANTS, OPTISCALER_ARCHIVE_ASSET, OptiScaler
 from multifg.settings import Settings
 
@@ -33,6 +34,7 @@ OPTI_PLAIN_GAMES = {"4115450"}   # Phantom Blade Zero
 MAKO = MakoPlugin()  # MAKO Decky's backend (vendored); its methods are exposed below as mako_<name>
 FSR4 = FSR4Injector(Path(decky.DECKY_PLUGIN_RUNTIME_DIR), Path(decky.DECKY_PLUGIN_SETTINGS_DIR))
 ANR = ANRFG(Path(decky.DECKY_PLUGIN_RUNTIME_DIR))
+RESHADE = ReShade(Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "reshade")
 # The game's own frame generation, as the user says it's set in the game (the plugin can't read in-game settings)
 INGAME_FG = ["Off", "XeSS FG 2x", "XeSS FG 3x", "XeSS FG 4x", "FSR FG 2x", "DLSS FG 2x", "DLSS FG 3x", "DLSS FG 4x"]
 
@@ -641,10 +643,9 @@ def _add_helix_to_anr(appid: str) -> dict:
     return helix_opti.install(HELIXSR.release_dir(tag), target, tag, HELIXSR.hlx_dll(tag))
 
 
-async def _apply_splash(appid: str) -> int:
-    """The Hide OptiScaler's start-up message switch, in every OptiScaler.ini the game has from the plugin: Decky
-    Framegen's OptiScaler, ANR FG's, and HelixSR Scaler's (next to the game's .exe). Returns how many were set."""
-    hide = SETTINGS.hide_opti_splash()
+async def _opti_ini_targets(appid: str) -> set[str]:
+    """Every folder the game has an OptiScaler from the plugin in: Decky Framegen's OptiScaler, ANR FG's, and HelixSR
+    Scaler's (next to the game's .exe). Folders without an OptiScaler.ini are left out by the callers."""
     targets = {await _opti_target(appid), SETTINGS.game_value(appid, "anr_dir")}
     game = OPTISCALER._game_record(appid)
     if game and Path(game["install_path"]).is_dir():
@@ -652,6 +653,58 @@ async def _apply_splash(appid: str) -> int:
             targets.add(str(OPTISCALER._guess_patch_target(game)[0]))
         except Exception:
             pass
+    return {t for t in targets if t}
+
+
+def _reshade_blocked(appid: str) -> str | None:
+    """Why Load ReShade can't be on in this game, or None: ReShade can be flagged by anti-cheat online."""
+    game = OPTISCALER._game_record(appid)
+    if not game or not Path(game["install_path"]).is_dir():
+        return None
+    found = find_anticheat(game["install_path"])
+    if found:
+        return f"Not in games with anti-cheat ({', '.join(found)}): ReShade can get you banned online."
+    return None
+
+
+def _apply_reshade_sync(appid: str, targets: set[str]) -> list[str]:
+    """The game's Load ReShade switch in each OptiScaler it has from the plugin. Returns the folders it's on in."""
+    want = bool(SETTINGS.game_value(appid, "reshade", False)) and not _reshade_blocked(appid)
+    done = []
+    for t in targets:
+        if not (Path(t) / helix_opti.INI).is_file():
+            continue
+        if want:
+            if not RESHADE.ready():
+                RESHADE.fetch()
+            if RESHADE.enable(t) != "no-optiscaler":
+                done.append(t)
+        else:
+            RESHADE.disable(t)
+    return done
+
+
+async def _apply_reshade(appid: str) -> list[str]:
+    try:
+        return await asyncio.to_thread(_apply_reshade_sync, appid, await _opti_ini_targets(appid))
+    except Exception:
+        decky.logger.exception(f"ReShade in {appid}")
+        return []
+
+
+async def _apply_opti_prefs(appid: str) -> None:
+    """The plugin's OptiScaler settings that a new or repatched OptiScaler.ini needs again: the start-up message and
+    Load ReShade."""
+    if SETTINGS.hide_opti_splash():
+        await _apply_splash(appid)
+    await _apply_reshade(appid)
+
+
+async def _apply_splash(appid: str) -> int:
+    """The Hide OptiScaler's start-up message switch, in every OptiScaler.ini the game has from the plugin: Decky
+    Framegen's OptiScaler, ANR FG's, and HelixSR Scaler's (next to the game's .exe). Returns how many were set."""
+    hide = SETTINGS.hide_opti_splash()
+    targets = await _opti_ini_targets(appid)
     done = 0
     for t in targets - {None, ""}:
         if await asyncio.to_thread(helix_opti.splash_off, t, hide):
@@ -664,6 +717,8 @@ async def _apply_splash_all() -> int:
     for appid in SETTINGS.load().get("games", {}):
         try:
             done += await _apply_splash(appid)
+            if SETTINGS.game_value(appid, "reshade", False):
+                await _apply_reshade(appid)   # an OptiScaler.ini replaced since (HelixSR update, by hand) gets it again
         except Exception:
             decky.logger.exception(f"OptiScaler start-up message in {appid}")
     return done
@@ -724,6 +779,7 @@ def _anr_refresh_games() -> int:
                     _add_helix_to_anr(appid)
                 if SETTINGS.hide_opti_splash():
                     helix_opti.splash_off(SETTINGS.game_value(appid, "anr_dir"), True)
+                _apply_reshade_sync(appid, {SETTINGS.game_value(appid, "anr_dir")})
         except Exception:
             decky.logger.exception(f"ANR FG refresh in {appid}")
     return done
@@ -768,8 +824,7 @@ async def _repatch_updated_games() -> list[str]:
             if result.get("status") == "success":
                 _repatch_failed.pop(appid, None)
                 done.append(game["name"])
-                if SETTINGS.hide_opti_splash():
-                    await _apply_splash(appid)
+                await _apply_opti_prefs(appid)
                 await decky.emit("multifg_game_repatched", game["name"])
             else:
                 _repatch_failed[appid] = time.monotonic()
@@ -1044,8 +1099,7 @@ class Plugin:
             direct = await asyncio.to_thread(_direct_start, appid, backend, now)
             if direct != current_launch_options:
                 cleared["launch_options"] = direct
-        if SETTINGS.hide_opti_splash():
-            await _apply_splash(appid)
+        await _apply_opti_prefs(appid)
         return {"ok": True, "appid": appid, "backend": backend, "helix_in_opti": added, "fsr4": fsr4, "helix": helix,
                 "opti": opti, "anr": anr,
                 "removed": cleared["removed"],
@@ -1154,8 +1208,7 @@ class Plugin:
             direct = await asyncio.to_thread(_direct_start, str(appid), keep, now)
             if direct != (current_launch_options or ""):
                 base = direct
-            if SETTINGS.hide_opti_splash():
-                await _apply_splash(str(appid))
+            await _apply_opti_prefs(str(appid))
         return {**result, "removed": cleared["removed"], "base_launch_options": base}
 
     async def optiscaler_plain(self, appid: str, on: bool | None = None) -> bool:
@@ -1215,6 +1268,51 @@ class Plugin:
             return {"ok": False, "error": "HelixSR Scaler isn't installed in this game"}
         logging = await asyncio.to_thread(helix_opti.opti_logging, game["exe_folder"], bool(on))
         return {"ok": logging is not None, "logging": logging}
+
+    async def reshade_status(self, appid: str) -> dict:
+        """The game's Load ReShade switch: whether the game has an OptiScaler from the plugin to load ReShade, whether
+        it's on there, and why it can't be (anti-cheat)."""
+        try:
+            appid = _valid_appid(appid)
+            _game_folder(appid)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        try:
+            targets = await _opti_ini_targets(appid)
+            states = [await asyncio.to_thread(RESHADE.status, t) for t in targets]
+            states = [st for st in states if st["optiscaler"]]
+            return {"ok": True, "available": bool(states), "wanted": bool(SETTINGS.game_value(appid, "reshade", False)),
+                    "on": any(st["on"] for st in states), "own_dll": any(st["own_dll"] for st in states),
+                    "blocked": await asyncio.to_thread(_reshade_blocked, appid),
+                    "downloaded": await asyncio.to_thread(RESHADE.ready), "version": RESHADE_RELEASE["version"]}
+        except Exception as exc:
+            decky.logger.exception("reshade_status")
+            return {"ok": False, "error": str(exc)}
+
+    async def set_reshade(self, appid: str, on: bool) -> dict:
+        """Load ReShade on or off for the game (kept per game, put in again whenever OptiScaler is patched in again).
+        Downloads ReShade and its effects the first time."""
+        try:
+            appid = _valid_appid(appid)
+            _game_folder(appid)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        if on:
+            blocked = await asyncio.to_thread(_reshade_blocked, appid)
+            if blocked:
+                return {"ok": False, "error": blocked}
+            try:
+                await asyncio.to_thread(RESHADE.fetch)
+            except (ReShadeError, OSError) as exc:
+                decky.logger.exception("ReShade download")
+                return {"ok": False, "error": str(exc)}
+        SETTINGS.set_game_value(appid, "reshade", bool(on))
+        try:
+            done = await asyncio.to_thread(_apply_reshade_sync, appid, await _opti_ini_targets(appid))
+        except Exception as exc:
+            decky.logger.exception("set_reshade")
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "on": bool(on), "games": len(done)}
 
     async def helixsr_fg(self, appid: str, on: bool | None = None) -> dict:
         """HelixSR's frame generation in a game with HelixSR Scaler: switched when on is given, then its status
@@ -1434,8 +1532,8 @@ class Plugin:
             r = await asyncio.to_thread(_anr_on, appid, current_launch_options or "")
             if r.get("ok") and SETTINGS.game_choice(appid) == backends.ANRFG_HELIXSR:
                 r["helix"] = await asyncio.to_thread(_add_helix_to_anr, appid)
-            if r.get("ok") and SETTINGS.hide_opti_splash():
-                await _apply_splash(appid)
+            if r.get("ok"):
+                await _apply_opti_prefs(appid)
             return r
         except Exception as exc:
             decky.logger.exception("anr_game_on")
@@ -1524,8 +1622,8 @@ class Plugin:
             await _opti_frame_generation_off(str(appid), {})
         if result.get("status") == "success" and {"optiscaler", "helixsr"} <= set(keep.split("+")):
             result["helix_in_opti"] = await _add_helix_to_opti(str(appid))
-        if result.get("status") == "success" and SETTINGS.hide_opti_splash():
-            await _apply_splash(str(appid))
+        if result.get("status") == "success":
+            await _apply_opti_prefs(str(appid))
         return {**result, "removed": cleared["removed"]}
 
     async def optiscaler_unpatch_game(self, appid: str) -> dict:

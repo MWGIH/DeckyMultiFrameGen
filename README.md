@@ -200,6 +200,22 @@ Reports so far:
 Tried a game? Open an issue in this repository with the game, the way (FSR drop-in, HelixSR Scaler or OptiScaler +
 HelixSR), the result, and the HelixSR log line from the game's panel.
 
+## ReShade effects (per game)
+
+Game options has a **Load ReShade** switch for games set to OptiScaler, HelixSR Scaler or ANR FG. OptiScaler loads
+[ReShade](https://reshade.me) (`[Plugins] LoadReshade=true`, `ReShade64.dll` next to the game's .exe), so effects such
+as sharpening (CAS, LumaSharpen), colour (Vibrance, Curves, Tonemap) and anti-aliasing (SMAA, FXAA) run on top of the
+upscaler. In the game, hold **L1 + R1** and press **☰** to open ReShade's menu, then tick the effects you want.
+
+- The first time, ReShade (the plain build, not the add-on build) is downloaded from reshade.me and a small set of
+  effects from crosire/reshade-shaders and SweetFX. They stay in the plugin's folder; each game's `ReShade.ini` points
+  at them.
+- Not in games with anti-cheat: ReShade can get you banned online.
+- HelixSR's plain FSR drop-in has no OptiScaler, so it can't load ReShade: use HelixSR Scaler.
+- Switching it off removes the plugin's `ReShade64.dll`; `ReShade.ini` and `ReShadePreset.ini` stay, so your effects
+  come back. A `ReShade64.dll` another tool put in the game (such as HDRDeck) is used as it is and never removed.
+- Effects cost some FPS.
+
 ## FSR4 Injector game compatibility
 
 [FSR4 Injector](https://github.com/Rayekkk/FSR4Injector) (by Rayekkk) gets AMD's own, unmodified FSR 4.1 upscaler running

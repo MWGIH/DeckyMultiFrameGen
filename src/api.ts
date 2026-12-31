@@ -662,3 +662,20 @@ export const getFpsSharing = callable<[], FpsSharing>("get_fps_sharing");
 export const setFpsShare = callable<[on: boolean], FpsSharing>("set_fps_share");
 export const setFpsCommunity = callable<[on: boolean], FpsSharing>("set_fps_community");
 export const fpsCommunity = callable<[appid: string], CommunityFps>("fps_community");
+
+// Load ReShade (multifg.reshade): OptiScaler loads ReShade64.dll in games with an OptiScaler from the plugin
+export type ReShadeStatus = {
+  ok: boolean;
+  error?: string;
+  available?: boolean; // the game has an OptiScaler (OptiScaler, HelixSR Scaler or ANR FG) to load it
+  wanted?: boolean;
+  on?: boolean;
+  own_dll?: boolean; // a ReShade64.dll the plugin didn't put there is used
+  blocked?: string | null;
+  downloaded?: boolean;
+  version?: string;
+};
+export const reshadeStatus = callable<[appid: string], ReShadeStatus>("reshade_status");
+export const setReshade = callable<[appid: string, on: boolean], { ok: boolean; error?: string; on?: boolean; games?: number }>(
+  "set_reshade",
+);

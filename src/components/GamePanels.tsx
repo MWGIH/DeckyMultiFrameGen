@@ -4,6 +4,7 @@ import { OptiScalerGame } from "./OptiScaler";
 import { HelixInOptiGame } from "./HelixInOpti";
 import { Fsr4Game } from "./FSR4Injector";
 import { AnrGame } from "./ANRFG";
+import { ReShadeSwitch } from "./ReShadeSwitch";
 
 const parts = (choice: GameChoice | null | undefined) => (choice ? choice.split("+") : []);
 
@@ -22,6 +23,7 @@ export function gamePanelsAbout(choice: GameChoice | null | undefined): string {
     what.push(p.includes("optiscaler") ? "HelixSR in OptiScaler" : "HelixSR's route and frame generation");
   if (p.includes("fsr4injector")) what.push("FSR4 Injector for this game");
   if (p.includes("anrfg")) what.push("ANR FG for this game");
+  if (p.includes("optiscaler") || p.includes("helixsr") || p.includes("anrfg")) what.push("ReShade effects");
   return what.length ? `${what.join("; ")}.` : "";
 }
 
@@ -72,6 +74,9 @@ export function GamePanels({
       )}
       {p.includes("fsr4injector") && <Fsr4Game key={`${appid}:${choice}`} appid={appid} status={fsr4} />}
       {p.includes("anrfg") && <AnrGame key={appid} appid={appid} status={anr} />}
+      {(p.includes("optiscaler") || p.includes("helixsr") || p.includes("anrfg")) && (
+        <ReShadeSwitch key={`${appid}:${choice}`} appid={appid} refresh={optiChanged} />
+      )}
     </>
   );
 }

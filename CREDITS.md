@@ -37,6 +37,10 @@ Because MAKO is GPL-3.0-or-later, this plugin as a whole is distributed under th
 - **No Ultimate ASI Loader files.** For the "OptiScaler.asi (ASI loader)" proxy choice, ThirteenAG's
   [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) (MIT) x64 release is downloaded on your
   device, checked by SHA-256 and put in the game as `dinput8.dll` (never over the game's or a mod's own `dinput8.dll`).
+- **No ReShade files.** For the per-game "Load ReShade" switch, [ReShade](https://reshade.me) by crosire (BSD 3-clause)
+  is downloaded from reshade.me on your device and checked by SHA-256; OptiScaler loads it. Its effects come from
+  [crosire/reshade-shaders](https://github.com/crosire/reshade-shaders) ("slim") and
+  [CeeJayDK/SweetFX](https://github.com/CeeJayDK/SweetFX) (MIT) at pinned commits, also downloaded on your device.
 - **No ANR FG files.** ANR FG's full package (Apex's OptiScaler build with ANR FG as its frame generation provider) is
   downloaded from [apex-compute/ANR](https://github.com/apex-compute/ANR/releases) as released.
 - **No MAKO Renderer, MAKO FG, NVIDIA or Lossless Scaling files.** The MAKO Renderer (with the MAKO FG model, free for
