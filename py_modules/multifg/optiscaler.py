@@ -386,6 +386,10 @@ def pe_file_version(path: Path) -> tuple[int, int, int, int] | None:
 
 MARKER_FILENAME = "FRAMEGEN_PATCH"
 
+# Games whose own .exe the name scoring can't tell from its launcher's: FINAL FANTASY XIV's boot/ folder holds
+# ffxivboot*.exe and friends at the same depth as game/ffxiv_dx11.exe, so OptiScaler (and ANR FG) went into boot/
+GAME_EXES = {"ffxiv_dx11.exe"}
+
 BAD_EXE_SUBSTRINGS = [
     "crashreport",
     "crashreportclient",
@@ -1848,6 +1852,8 @@ class OptiScaler:
         normalized = self._normalized_path_string(str(exe))
         name = exe.name.lower()
         score = 0
+        if name in GAME_EXES:
+            score += 500
         if normalized.endswith("-win64-shipping.exe"):
             score += 300
         if "shipping.exe" in name:

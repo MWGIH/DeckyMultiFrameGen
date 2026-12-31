@@ -102,9 +102,13 @@ NOT_WORKING = {
     "soulframe.x64.exe": {"optiscaler": "Soulframe quits as soon as OptiScaler loads",
                           "helixsr": "Soulframe quits as soon as HelixSR Scaler (an OptiScaler build) loads",
                           "fsr4injector": "Soulframe has no FSR 3.1 DLL"},
-    # Silver Palace (Nadare, Epic, direct; SilverPalaceClient.exe in its folder) ships Anti-Cheat Expert (ACE). A user
-    # (2026-12-17): dxgi.dll stops it at "shader compiling" with "Unknown error (dxgi.dll)"; version.dll makes ACE fail
-    # to load (error 998); OptiScaler as winmm.dll works (PROXY_DLL_BY_EXE), MAKO works. Note in src/gameNotes.ts
+    # Silver Palace (Nadare, Epic, direct; SilverPalaceClient.exe in its folder) ships Anti-Cheat Expert (ACE) and NVIDIA's
+    # DLSS / DLSS FG / Streamline files, but on the Deck hides DLSS upscaling and DLSS frame generation (only XeSS, TSR,
+    # FSR), also with OptiScaler (and fakenvapi) spoofing an NVIDIA GPU (Martin, 2026-12-30). ANR FG's own frame generation
+    # needs DLSS FG so it doesn't run, but with ANR FG in, the game's XeSS / FSR frame generation and ray tracing can be
+    # used (Martin), so it stays offered. Proxy DLLs: dxgi.dll stops it at "shader compiling" ("Unknown error
+    # (dxgi.dll)"); version.dll makes ACE fail to load (error 998); winmm.dll worked for a user on 2026-12-17 but crashed at
+    # the title screen for Martin on 2026-12-30; OptiScaler.asi starts. MAKO works. Note in src/gameNotes.ts
     "silverpalaceclient.exe": {},
 }
 
