@@ -9,6 +9,7 @@ import shutil
 from pathlib import Path
 
 from . import asiloader
+from . import reshade
 from . import optiscaler as opti
 
 # HelixSR Scaler (an OptiScaler build) keeps the game's files it replaced here; HelixSR's drop-in keeps the game's DLL
@@ -61,6 +62,8 @@ def sweep(directory: Path, fgmod: Path | None = None) -> list[str]:
     if not d.is_dir():
         return []
     done = restore_helix_backups(d)
+    if reshade.remove(d):
+        done.append(f"{reshade.DLL} removed")
     if opti_was_here(d):
         done += _sweep_opti(d, fgmod)
     for name in SCALER_RECORDS:
